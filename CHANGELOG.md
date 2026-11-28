@@ -5,6 +5,14 @@
 ## [Unreleased]
 
 ### Added
+- **dev コンテナの中で、codex のサンドボックス（bubblewrap）など user namespace を作る道具が、プラグインが何も書かなくても
+  動くようにしました（#534）。** devbase が生成する `.docker-compose.scale.yml` の dev のインスタンスへ
+  `security_opt: [seccomp=unconfined, apparmor=unconfined]` を足します。**dev コンテナでは Docker の既定の seccomp と AppArmor の
+  制限が無くなります。** dev 以外のサービスには足しません。プラグインの `compose.yml` が `seccomp` か `apparmor` を書いていれば、
+  その種類は足さずに書いた値を残します。追加を断るには、dev サービスに `seccomp=builtin` と `apparmor=docker-default` を書きます
+  （[compose.yml ガイドライン](docs/plugin-dev/compose-yml-guidelines.md#8-dev-サービスの-security_opt)）。**動いている dev コンテナには、
+  `devbase up`（TUI の「再起動 (up)」も含む）で作り直したときから効きます。** `devbase up` はこれまでどおり dev コンテナを
+  すべて作り直すので、作業を保存してから打ってください。ホストの userns の制限（#533）も外れている必要があります。
 - **`devbase init`（`install.sh` が呼ぶ）が、ホストの userns の制限を外すようにしました（#533）。** Ubuntu 23.10 以降の
   ホストでは `kernel.apparmor_restrict_unprivileged_userns = 1` が、dev コンテナの中の bubblewrap（codex のサンドボックスなど）の
   user namespace の作成を止めていました。`init` は最後に、変えるキー・置くファイル・緩むこと・戻し方を出してから

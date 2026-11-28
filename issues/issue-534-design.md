@@ -1,5 +1,8 @@
 # 生成物の dev のインスタンス: 既定で user namespace を作れるようにする（#534）
 
+省いた文書: 実装計画（課題 1・公開インタフェース 変わらない・触るファイル 4・設計書を省いていない・準備のリファクタリングをしない）
+省いた文書: 実行計画（課題 1・PR 1）
+
 これまで、ホストの userns の制限（`kernel.apparmor_restrict_unprivileged_userns`）を 0 にしても（#533）、Docker の既定の seccomp と AppArmor が dev コンテナの中で user namespace を作る操作を止めていたため、プラグインごとに `compose.yml` へ `security_opt` を書かないと codex のサンドボックス（bubblewrap で読み取り専用の囲いを作る機能）が動かなかった。この設計では、devbase が生成物（`.docker-compose.scale.yml`）の dev のインスタンスへ `seccomp=unconfined` と `apparmor=unconfined` を足し、プロジェクトが自分で書いた種類は足さずに残す。devbase の追加を断りたいプロジェクトは、`compose.yml` に Docker の既定の値を書いて断る。絞った seccomp のプロファイルなど採らなかった案は「決定の記録」に、確かめた一次情報は末尾の「外部の調査」にある。
 
 ## 今の姿
@@ -132,6 +135,8 @@ flowchart TD
 | 3（Compose の検証） | 実装の確かめで、一時のディレクトリの生成物へ `docker compose config` を打つ（テストには入れない。テストが実の docker に触らないため） | — |
 
 ## どこを変えるか
+
+レビューの単位は #534 の 1 つ、リファクタリングの時機は TDD のステップだけ（実装計画を省いたため）。
 
 詳細設計は別ファイル（[issue-534-design-detail.md](./issue-534-design-detail.md)）にした。新設する関数が 2 つあるため。
 
