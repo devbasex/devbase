@@ -117,6 +117,38 @@ def test_non_list_is_left_alone_with_one_warning(project, caplog):
     assert 'str' in warnings[0].getMessage()
 
 
+@pytest.mark.parametrize('extends', [
+    'base',
+    {'service': 'base'},
+    {'file': 'base.yml', 'service': 'base'},
+])
+@pytest.mark.parametrize('written', [None, ['seccomp=/path/profile.json']])
+def test_extends_is_left_alone_with_warning(project, caplog, extends, written):
+    """継承元の制限を unconfined で上書きしないよう、extends があれば足さない"""
+    dev = {'extends': extends}
+    if written is not None:
+        dev['security_opt'] = list(written)
+
+    with caplog.at_level(logging.WARNING):
+        services = _generate(project, dev, scale=1)
+
+    assert services['dev-1'].get('security_opt') == written
+    warnings = [r for r in caplog.records
+                if r.levelno == logging.WARNING and 'extends' in r.getMessage()]
+    assert len(warnings) == 1
+    assert 'apparmor=unconfined' in warnings[0].getMessage()
+
+
+def test_extends_with_both_kinds_written_does_not_warn(project, caplog):
+    dev = {'extends': 'base', 'security_opt': list(USERNS)}
+
+    with caplog.at_level(logging.WARNING):
+        services = _generate(project, dev, scale=1)
+
+    assert services['dev-1']['security_opt'] == USERNS
+    assert not [r for r in caplog.records if 'extends' in r.getMessage()]
+
+
 def test_remote_generation_adds_the_same_way(project):
     """受け入れ条件 9"""
     services = _generate(project, {'image': 'alpine'},

@@ -50,7 +50,7 @@ tests/volume/
 
   - 副作用: 無し
 - `_add_userns_security_opt`
-  - 事後条件: `security_opt` が無い（キーが無いか `None`）なら `list(USERNS_SECURITY_OPT)` を入れる。リストなら、`USERNS_SECURITY_OPT` の各項目のうち種類が `_security_opt_kinds` に無いものを、定数の順で後ろへ足す。元の項目の順と値は変えない
+  - 事後条件: `security_opt` が無い（キーが無いか `None`）なら `list(USERNS_SECURITY_OPT)` を入れる。リストなら、`USERNS_SECURITY_OPT` の各項目のうち種類が `_security_opt_kinds` に無いものを、定数の順で後ろへ足す。元の項目の順と値は変えない。ただし、足す項目があるサービスに `extends` があれば、何も足さずに警告「dev サービスに extends があり、継承元の security_opt を確かめられないため、<足さなかった値> を足していません。必要な値は dev サービスの security_opt に直接書いてください」を 1 行出す（`security_opt` のキーも作らない。理由は設計文書の決定 2）
   - 副作用: `service['security_opt']` の書き換え。リストでも `None` でもない形なら書き換えず、警告を 1 行出す
 - `_build_dev_instance` の変更の前と後: これまでは、dev サービスに書かれた `security_opt` を生成物へそのままコピーしていた。この設計では、コピーした後に上の規則で足す。dev 以外のサービスは `_build_scaled_services` の別の分岐で作るので、呼ばない（決定 4）
 
@@ -71,6 +71,8 @@ tests/volume/
 | リスト | `apparmor` だけ | 元の項目の後ろに `seccomp=unconfined` |
 | リスト | 両方 | 元のまま |
 | ほかの形 | — | 元のまま、警告 1 行 |
+
+上の表のうちリストと「無い・`None`」の行は、`extends` が無い場合である。`extends` があり、足す項目がある場合は、元のまま警告を 1 行出す。
 
 ### 内部のデータと定数
 

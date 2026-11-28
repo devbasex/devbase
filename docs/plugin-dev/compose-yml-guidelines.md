@@ -349,7 +349,7 @@ security_opt:
 Docker の既定の seccomp と AppArmor は、コンテナの中で user namespace を作る操作と、その中の `mount` を止めます。
 2 つを外すと、codex のサンドボックス（bubblewrap）など user namespace を作る道具が dev コンテナの中で動きます。
 **dev のインスタンスでは、Docker の既定の seccomp と AppArmor の制限が無くなります。** コンテナの中のプロセスが呼べる
-システムコールと作れるマウントが広がります。
+システムコールと作れるマウントが広がります。dev サービスに `extends` があるときは、devbase は足しません（8.1）。
 
 ホストのカーネルが特権の無い user namespace を制限している（`kernel.apparmor_restrict_unprivileged_userns` が 1）ときは、
 ホストの側の制限も外す必要があります。ホストの値は `devbase userns status` で確かめ、`devbase userns apply` で変えます
@@ -367,6 +367,16 @@ Docker の既定の seccomp と AppArmor は、コンテナの中で user namesp
 | `seccomp=/path/profile.json` | `seccomp=/path/profile.json`・`apparmor=unconfined` |
 | `seccomp=unconfined`・`apparmor=unconfined` | 同じ 2 つ（そのままでよい） |
 | リストでない形 | そのまま。devbase は警告を 1 行出し、何も足さない |
+
+**dev サービスに `extends` があるときは、devbase はどちらの種類も足しません。** devbase は継承元の `security_opt` を
+読みません。Compose は継承元の項目の後ろに dev サービスの項目を並べ、同じ種類は後の値が効きます（Compose v5.6.1 の
+`docker compose config` で、並び方を確かめました）。そのため devbase が足すと、継承元で書いた制限が外れます。
+dev サービスの `security_opt` に両方の種類が直接書かれていなければ、devbase は足さなかった値を警告で出します。
+
+`extends` を使う dev サービスで user namespace が要り、2 つの制限を外してよいときは、dev サービスの `security_opt` に
+`seccomp=unconfined` と `apparmor=unconfined` を直接書きます。継承元に同じ値があっても、Compose v5.6.1 の
+`docker compose config` は重複をまとめ、検証を通します。直接書いた値は、継承元の同じ種類の値より後ろに並ぶので、
+継承元の制限より優先されます。
 
 dev 以外のサービス（db など）には足しません。dev 以外のサービスで user namespace が要るときは、そのサービスの
 `security_opt` に自分で書きます。
