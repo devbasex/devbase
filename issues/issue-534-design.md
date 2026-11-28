@@ -1,6 +1,6 @@
 # 生成物の dev のインスタンス: 既定で user namespace を作れるようにする（#534）
 
-ホストの userns の制限を外しても（#533）、Docker の既定の seccomp と AppArmor が dev コンテナの中の user namespace の作成を止め、プラグインごとに `compose.yml` へ `security_opt` を書かないと codex の読み取り専用の起動が動かない。この設計では、devbase が生成物（`.docker-compose.scale.yml`）の dev のインスタンスへ `seccomp=unconfined` と `apparmor=unconfined` を足し、プロジェクトが自分で書いた種類は足さずに残す。外したいプロジェクトは `compose.yml` に Docker の既定の値を書いて外す。絞った seccomp のプロファイルなど採らなかった案は「決定の記録」に、確かめた一次情報は末尾の「外部の調査」にある。
+これまで、ホストの userns の制限を外しても（#533）、Docker の既定の seccomp と AppArmor が dev コンテナの中で user namespace を作る操作を止めていたため、プラグインごとに `compose.yml` へ `security_opt` を書かないと codex のサンドボックス（bubblewrap で読み取り専用の囲いを作る機能）が動かなかった。この設計では、devbase が生成物（`.docker-compose.scale.yml`）の dev のインスタンスへ `seccomp=unconfined` と `apparmor=unconfined` を足し、プロジェクトが自分で書いた種類は足さずに残す。devbase の追加を断りたいプロジェクトは、`compose.yml` に Docker の既定の値を書いて断る。絞った seccomp のプロファイルなど採らなかった案は「決定の記録」に、確かめた一次情報は末尾の「外部の調査」にある。
 
 ## 今の姿
 
@@ -10,15 +10,15 @@
 flowchart LR
     C[compose.yml<br>プラグインが書く] --> G[generate_scaled_compose]
     G --> B[_build_dev_instance<br>dev-1..N]
-    G --> O[dev 以外のサービス<br>写して init だけ足す]
+    G --> O[dev 以外のサービス<br>コピーして init だけ足す]
     B --> F[(.docker-compose.scale.yml<br>生成物)]
     O --> F
     F -->|-f で単独に渡す| D[docker compose up]
     B -.->|ここに足す| S[security_opt]
 ```
 
-- 生成物は `compose.yml` に重ねるファイルではなく、単独で `-f` に渡す（`lib/devbase/commands/container.py`）。dev のインスタンスは dev サービスの深い写しから作るので、プロジェクトが書いた `security_opt` はそのまま生成物に入る
-- `_build_dev_instance`（`lib/devbase/volume/compose.py`）は、写した dev サービスへ devbase の設定を足す 1 か所である。今ある足し方はどれも、プロジェクトが同じものを書いていれば残して足さない（`init` は `setdefault`、`extra_hosts` は同じ名前があれば足さない、VS Code Server のボリュームは同じパスがあれば足さない）
+- 生成物は `compose.yml` に重ねるファイルではなく、単独で `-f` に渡す（`lib/devbase/commands/container.py`）。dev のインスタンスは dev サービスのディープコピーから作るので、プロジェクトが書いた `security_opt` はそのまま生成物に入る
+- `_build_dev_instance`（`lib/devbase/volume/compose.py`）は、コピーした dev サービスへ devbase の設定を足す 1 か所である。今ある足し方はどれも、プロジェクトが同じものを書いていれば残して足さない（`init` は `setdefault`、`extra_hosts` は同じ名前があれば足さない、VS Code Server のボリュームは同じパスがあれば足さない）
 - `devbase scale` は `up -d --no-recreate` で、動いている dev のインスタンスを作り直さない。`devbase up` は構成の変わったコンテナを作り直す
 
 ## 文脈と制約
@@ -27,11 +27,11 @@ flowchart LR
 - 同じ種類に値が 2 つ並ぶと後の値が効く。devbase が後ろへ足すと、プラグインが選んだ値を黙って上書きする
 - seccomp だけを外すと `unshare -Ur true` は通るが、user namespace の中の `mount` を AppArmor が止める（要求仕様の前提 1）。bubblewrap はマウントを作るので、両方を外す必要がある
 - `project.yml` は未知のキーをエラーにする（`lib/devbase/project/config.py` の `_reject_unknown_keys`）。新しいキーを置くと、そのキーを書いたプラグインは古い devbase で動かない
-- 確かめのために `devbase up` を打てない（P3）。生成物を作るところまでをテストで縛り、コンテナでの確かめはマージの後に利用者の承認を得て行う
+- 確かめのために `devbase up` を打てない。`devbase up` は利用者の動いているコンテナを作り直すので、実際の利用者の環境で打つには利用者の承認が要る（プロジェクトの規則 P3）。生成物を作るところまでをテストで縛り、コンテナでの確かめはマージの後に利用者の承認を得て行う
 
 ## 解き方の全体像
 
-この設計では、生成物の各 dev のインスタンスが、プロジェクトが書いていない種類だけ `seccomp=unconfined` と `apparmor=unconfined` を後ろに持つ。
+この設計では、devbase が生成物の各 dev のインスタンスの `security_opt` の末尾へ `seccomp=unconfined` と `apparmor=unconfined` を足す。ただし、プロジェクトが同じ種類（`=` か `:` より前の語）を既に書いていれば、その種類の値は足さない。
 
 ```mermaid
 flowchart TD
@@ -47,21 +47,23 @@ flowchart TD
     P -->|書いた| P2[足さない]
 ```
 
+この設計では、ほかに次のようにする。
+
 - dev 以外のサービスと、`compose.yml` 自体は変えない
-- 外したいプロジェクトは、dev サービスの `compose.yml` に `seccomp=builtin` と `apparmor=docker-default`（Docker の既定）を書く。どちらの種類も書いてあるので devbase は何も足さない
+- devbase の追加を断り、Docker の既定の制限のままにしたいプロジェクトは、dev サービスの `compose.yml` に `seccomp=builtin` と `apparmor=docker-default`（Docker の既定）を書く。どちらの種類も書いてあるので、devbase はこの変更の後も何も足さない
 - 動いている dev コンテナは、利用者が `devbase up` で作り直したときから新しい設定で立つ。`devbase scale` で足したインスタンスだけが先に新しい設定で立つ
-- プラグインの作者向けの文書（`docs/plugin-dev/compose-yml-guidelines.md`）に、足す 2 つ・残す規則・外し方を書く
+- プラグインの作者向けの文書（`docs/plugin-dev/compose-yml-guidelines.md`）に、足す 2 つ・プロジェクトが書いた種類を残す規則・追加の断り方を書く
 
 ## 決定の記録
 
-### 決定 1: どのプロジェクトでも codex の読み取り専用の起動が動くよう、dev のインスタンスへ seccomp と AppArmor を外す 2 つを既定で足す
+### 決定 1: どのプロジェクトでも codex のサンドボックスが動くよう、dev のインスタンスへ seccomp と AppArmor を外す 2 つを既定で足す
 
 - **質問**: user namespace を作れるようにする設定を、既定で入れるか、プロジェクトの設定で入れるか。入れるなら何を入れるか
 - **選んだ案**: 生成物の dev のインスタンスへ、既定で `seccomp=unconfined` と `apparmor=unconfined` を足す
-- 採らなかった案: プロジェクトの設定で入れる（#534 の本文の受け入れ条件 2 の前提。プラグインの作者が知らなければ今と同じく動かず、持ち主の方針「全 dev コンテナで動く」に合わない）
+- 採らなかった案: プロジェクトが設定を書いたときだけ入れる（課題 #534 を起票したときに想定していた形。プラグインの作者が知らなければ今と同じく動かず、持ち主の方針「全 dev コンテナで動く」に合わない）
 - 採らなかった案: `unshare` などだけを許す絞った seccomp のプロファイルを devbase が持つ（Docker の既定のプロファイルの更新に devbase が追随し続けることになる。AppArmor の側は `mount` を止めるので、どのみち `apparmor=unconfined` は要る）
 - 採らなかった案: `seccomp=unconfined` だけを足す（user namespace の中の `mount` を AppArmor が止め、bubblewrap が動かない。要求仕様の前提 1）
-- **代償**: dev のインスタンスでは、Docker の既定の seccomp と AppArmor が外れ、コンテナの中から使えるシステムコールとマウントが広がる。dev コンテナに入れる人とプロセスは今と同じだが、コンテナの中のプロセスがカーネルへ届く面は広くなる
+- **代償**: dev のインスタンスでは、Docker の既定の seccomp と AppArmor が外れ、コンテナの中から使えるシステムコールとマウントが広がる。dev コンテナに入れる人と道具はこれまでと同じだが、コンテナの中のプロセスから見たカーネルの攻撃面（呼べるシステムコールと作れるマウント）が広がる
 - 根拠: Value 1（MVV バージョン 1）
 
 ### 決定 2: プラグインの指定を奪わず Compose の検証を止めないよう、プロジェクトが書いた種類は足さない
@@ -70,18 +72,18 @@ flowchart TD
 - **選んだ案**: 各項目の種類（`=` の前の語。`=` が無ければ `:` の前の語）を読み、`seccomp` を書いていれば `seccomp=unconfined` を、`apparmor` を書いていれば `apparmor=unconfined` を足さない。ほかの種類（`no-new-privileges` など）は残し、その後ろへ足す。リストでない形は触らずに警告を 1 行出す
 - 採らなかった案: いつも後ろへ足す（同じ値なら Compose の検証で止まり、別の値ならプラグインの値を黙って上書きする）
 - 採らなかった案: 同じ値だけを足さない（`seccomp=/path/profile.json` のような別の値の後ろに足すと、後の値が効いてプラグインの選んだプロファイルが外れる）
-- 採らなかった案: プロジェクトの値を devbase の値で置き換える（プラグインが選んだ閉じ込めを奪う）
+- 採らなかった案: プロジェクトの値を devbase の値で置き換える（プラグインが選んだ seccomp・AppArmor のプロファイルを奪う）
 - **代償**: 種類を書いたプロジェクトは、その種類について devbase の既定を受けない。`seccomp` だけを書いたプロジェクトには `apparmor=unconfined` だけが足される
 - 根拠: Value 3（MVV バージョン 1）
 
-### 決定 3: 古い devbase でもプラグインが動くよう、外す手段は新しい設定のキーでなく compose.yml の security_opt にする
+### 決定 3: 古い devbase でもプラグインが動くよう、追加を断る手段は新しい設定のキーでなく compose.yml の security_opt にする
 
-- **質問**: 外したいプロジェクトは何を書いて外すか
+- **質問**: devbase の追加を断り、Docker の既定の制限のままにしたいプロジェクトは、何を書いて断るか
 - **選んだ案**: dev サービスの `compose.yml` に `seccomp=builtin` と `apparmor=docker-default` を書く。決定 2 の規則で、devbase は何も足さない
-- 採らなかった案: `project.yml` に外すキーを足す（`project.yml` は未知のキーをエラーにするので、そのキーを書いたプラグインは古い devbase で `up` できない）
-- 採らなかった案: 環境変数で止める（利用者の端末ごとの設定になり、プロジェクトごとに外すという問いに合わない）
+- 採らなかった案: `project.yml` に追加を断るキーを足す（`project.yml` は未知のキーをエラーにするので、そのキーを書いたプラグインは古い devbase で `up` できない）
+- 採らなかった案: 環境変数で断る（利用者の端末ごとの設定になり、プロジェクトごとに断るという問いに合わない）
 - 採らなかった案: dev サービスに `x-` で始まる独自のキーを置く（devbase だけが読む約束を compose に増やす。値の意味を Docker の文書で引けない）
-- **代償**: 外すにはプラグインの作者が Docker の既定の値の名前を知る要がある。`seccomp=builtin` は古い Compose で受け付けられるかを確かめていない（「未確認のまま残ること」）
+- **代償**: 断るには、プラグインの作者が Docker の既定の値の名前（`builtin`・`docker-default`）を知っている必要がある。`seccomp=builtin` は古い Compose で受け付けられるかを確かめていない（「未確認のまま残ること」）
 - 根拠: Value 3（MVV バージョン 1）
 
 ### 決定 4: 隔離を緩める範囲を絞るため、dev 以外のサービスへは足さない
@@ -103,9 +105,9 @@ flowchart TD
 ## 影響と危険
 
 - **働く範囲**: このリポジトリの生成物を使うすべてのプロジェクトの dev のインスタンス。ローカルとリモートの docker context の両方（生成の経路が同じ）
-- **プロジェクトごとに違うもの**: 外すかどうかと別の値は、プラグインの `compose.yml` の `security_opt` で受ける。devbase の引数と設定のキーは増やさない
+- **プロジェクトごとに違うもの**: devbase の追加を断るかどうかと別の値は、プラグインの `compose.yml` の `security_opt` で受ける。devbase の引数と設定のキーは増やさない
 - **当たるモード**: `devbase up`・`devbase scale`・リモートの `devbase up`（生成物を作る経路のすべて）
-- 隔離が緩む（決定 1 の代償）。利用者には `CHANGELOG.md` で、プラグインの作者には `compose-yml-guidelines.md` で、緩むことと外し方を伝える
+- dev のインスタンスの制限が外れる（決定 1 の代償）。利用者には `CHANGELOG.md` で、プラグインの作者には `compose-yml-guidelines.md` で、制限が外れることと追加の断り方を伝える
 - 既に 2 つを書いたプラグインは、生成物の dev のインスタンスが今と同じになる（決定 2）
 - macOS の Docker Desktop など AppArmor の無いカーネルで `apparmor=unconfined` がコンテナの作成を止めないことは、Linux でしか確かめていない（「未確認のまま残ること」）。止める端末では、すべての dev コンテナが立たなくなる
 - 同じファイル（`lib/devbase/volume/compose.py`）を触る開いた Pull Request は無い（2026-11-28、開いた #530 の差分に無い。実装の前に見直す）
@@ -141,7 +143,7 @@ flowchart TD
 | 項目 | 内容 |
 | --- | --- |
 | macOS の Docker Desktop での `apparmor=unconfined` | AppArmor の無い VM でコンテナの作成を止めないか。リリース後テストで、macOS の端末の `devbase up` の後に確かめる |
-| 古い Compose の `seccomp=builtin` | Compose v5.6.1 は `builtin` を特別な名前として扱う（PRD2）。いつの版から扱うかは確かめていない。外す書き方を使ったプラグインが古い Compose で止まったときに分かる。文書には確かめた版を書く |
+| 古い Compose の `seccomp=builtin` | Compose v5.6.1 は `builtin` を特別な名前として扱う（PRD2）。いつの版から扱うかは確かめていない。追加を断る書き方を使ったプラグインが古い Compose で止まったときに分かる。文書には確かめた版を書く |
 | 作り直した dev コンテナでの codex | 受け入れ条件 13。利用者の承認（P3）を得て `devbase up` で作り直したときに分かる |
 
 ## 外部の調査
@@ -156,7 +158,7 @@ flowchart TD
 
 | # | 標準・仕様 | 何を定めているか | 設計への反映 | 出典 |
 | --- | --- | --- | --- | --- |
-| STD1 | Compose の検証（Docker Compose v5.6.1） | `security_opt` の同じ値の重複を `items at 0 and 1 are equal` で退ける | 決定 2（同じ値を重ねない） | `docker compose -f c.yml config`、この端末（2026-11-28） |
+| STD1 | Compose の検証（Docker Compose v5.6.1） | `security_opt` の同じ値の重複を `items at 0 and 1 are equal` で退ける | 決定 2（同じ値を重ねない） | `docker compose -f c.yml config`、確かめた端末（2026-11-28） |
 
 ### 主要な製品
 
@@ -164,7 +166,7 @@ flowchart TD
 | --- | --- | --- | --- | --- |
 | PRD1 | Docker CLI（`parseSecurityOpts`） | 項目を `=` で分け、分けられなければ `:` で分ける。`seccomp` の `builtin` と `unconfined` は特別な名前で、それ以外はファイルとして読む | 決定 2（種類の読み方）・決定 3（`builtin`） | https://raw.githubusercontent.com/docker/cli/master/cli/command/container/opts.go（2026-11-28） |
 | PRD2 | Docker Compose（`pkg/compose/create.go`） | 同じく `=` の後に `:` で分け、`seccomp` の `unconfined` と `builtin` 以外をプロジェクトのディレクトリから読む | 決定 2・決定 3 | https://raw.githubusercontent.com/docker/compose/main/pkg/compose/create.go（2026-11-28） |
-| PRD3 | Docker 29.9.2（この端末、AppArmor・seccomp が有効） | 既定ではコンテナの中の `unshare -Ur true` が止まる。`seccomp=unconfined` だけでは user namespace の中の `mount` が止まり、2 つを付けると通る。同じ種類の値は後のものが効き、`seccomp=builtin`・`apparmor=docker-default` で既定に戻る | 決定 1・決定 2・決定 3 | `docker run --rm --pull never --security-opt … devbase-base:latest`・`docker compose run`、この端末（2026-11-28） |
+| PRD3 | Docker 29.9.2（確かめた端末: Ubuntu 24.04・Docker 29.9.2・Compose v5.6.1、AppArmor・seccomp が有効） | 既定ではコンテナの中の `unshare -Ur true` が止まる。`seccomp=unconfined` だけでは user namespace の中の `mount` が止まり、2 つを付けると通る。同じ種類の値は後のものが効き、`seccomp=builtin`・`apparmor=docker-default` で既定に戻る | 決定 1・決定 2・決定 3 | `docker run --rm --pull never --security-opt … devbase-base:latest`・`docker compose run`、確かめた端末（2026-11-28） |
 
 ### 確かめられなかったこと
 
