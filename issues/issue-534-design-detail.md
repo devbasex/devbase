@@ -23,7 +23,7 @@ tests/volume/
 | パス | 種類 | 役割 1 文 | 依存する先 | クラスまたはモジュール | メソッドと最上位の関数 |
 | --- | --- | --- | --- | --- | --- |
 | `lib/devbase/volume/compose.py` | 変更 | dev のインスタンスへ、プロジェクトが書いていない種類の `security_opt` を足す | 標準ライブラリ・`devbase.log` | モジュール | `USERNS_SECURITY_OPT`（新設の定数）、`_security_opt_kinds`・`_add_userns_security_opt`（新設）、`_build_dev_instance`（変更） |
-| `docs/plugin-dev/compose-yml-guidelines.md` | 変更 | 末尾に節を 1 つ足し、devbase が足す 2 つ、プロジェクトが書いた種類には足さない規則、追加の断り方をプラグインの作者へ伝える | — | — | 「3. ボリューム設定」の後ろへ節を 1 つ足す |
+| `docs/plugin-dev/compose-yml-guidelines.md` | 変更 | 末尾に節を 1 つ足し、devbase が足す 2 つ、プロジェクトが書いた種類には足さない規則、追加の断り方をプラグインの作者へ伝える | — | — | 「7. チェックリスト」の後ろへ節を 1 つ足す |
 | `CHANGELOG.md` | 変更 | 利用者へ、制限が外れること・効く時点・更新の後の最初の `devbase up` が dev コンテナを作り直すこと・追加の断り方を伝える | — | — | `[Unreleased]` の行 |
 | `tests/volume/test_compose_security_opt.py` | 新設 | 受け入れ条件 1〜9 を、生成物の中身で確かめる | `devbase.volume.compose`・`tests/volume/conftest.py` | モジュール | テスト関数 |
 
