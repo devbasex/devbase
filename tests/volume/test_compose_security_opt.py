@@ -11,7 +11,11 @@ import logging
 
 import pytest
 
-from devbase.volume.compose import generate_scaled_compose
+from devbase.volume.compose import (
+    _add_userns_security_opt,
+    _security_opt_kinds,
+    generate_scaled_compose,
+)
 from tests.volume.conftest import load_scaled, write_compose
 
 USERNS = ['seccomp=unconfined', 'apparmor=unconfined']
@@ -156,3 +160,40 @@ def test_remote_generation_adds_the_same_way(project):
 
     assert services['dev-1']['security_opt'] == USERNS
     assert 'security_opt' not in services['db']
+
+
+@pytest.mark.parametrize('item, kind', [
+    ('seccomp=unconfined', 'seccomp'),
+    ('seccomp:unconfined', 'seccomp'),
+    ('no-new-privileges', 'no-new-privileges'),
+    ('label=user:USER', 'label'),
+    ('seccomp:/path/a=b.json', 'seccomp:/path/a'),
+    (' seccomp =unconfined', 'seccomp'),
+    (' apparmor ', 'apparmor'),
+    ('SECCOMP=unconfined', 'SECCOMP'),
+    ('', ''),
+])
+def test_security_opt_kind_of_one_item(item, kind):
+    assert _security_opt_kinds([item]) == {kind}
+
+
+def test_security_opt_kinds_skips_non_strings_and_merges_duplicates():
+    existing = [None, 1, {'seccomp': 'unconfined'}, ['apparmor=foo'],
+                'label=a', 'label:b']
+
+    assert _security_opt_kinds(existing) == {'label'}
+    assert _security_opt_kinds([]) == set()
+
+
+@pytest.mark.parametrize('written, added', [
+    ([{'seccomp': 'unconfined'}, None, 1], USERNS),
+    (['seccomp', ' apparmor =foo'], []),
+    (['seccomp:/path/a=b.json'], USERNS),
+    ([], USERNS),
+])
+def test_add_userns_security_opt_reads_each_item(written, added):
+    service = {'security_opt': list(written)}
+
+    _add_userns_security_opt(service)
+
+    assert service['security_opt'] == written + added
