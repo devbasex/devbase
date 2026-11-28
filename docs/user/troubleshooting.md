@@ -81,7 +81,7 @@ dev コンテナの中で `bwrap` や `unshare -Ur true` が `Operation not perm
 **原因と解決策:**
 
 Ubuntu 23.10 以降のホストの userns の制限（`kernel.apparmor_restrict_unprivileged_userns = 1`）が止めています。
-`devbase init` が外すはずですが、権限が得られなかった・`DEVBASE_SKIP_USERNS` で飛ばした・後のファイルが 1 を書いて再起動で戻った、
+`devbase init` が外すはずですが、権限が得られなかった・`DEVBASE_SKIP_USERNS` で飛ばした・`/etc/sysctl.d` などで devbase のファイル（`60-devbase-userns.conf`）より名前の順で後に読まれるファイル（例 `99-hardening.conf`）が 1 を書いていて再起動で戻った（どのファイルかは `devbase userns status` の「ホスト」の行の括弧の中に出ます）、
 のいずれかで残っていることがあります。
 
 ```bash
