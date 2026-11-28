@@ -36,7 +36,9 @@ devbase status
 
 ホストの userns の制限（`kernel.apparmor_restrict_unprivileged_userns = 1`）を確かめる・外す・戻すコマンドです。
 Ubuntu 23.10 以降のホストでは、この制限が dev コンテナの中の bubblewrap（codex のサンドボックスなど）による
-user namespace の作成を止めます。ホストの設定だけでは codex のサンドボックスは動きません（Docker の既定の seccomp も止めます）。
+user namespace の作成を止めます。ホストの設定だけでは codex のサンドボックスは動きません（Docker の既定の seccomp と AppArmor も止めます）。
+dev コンテナの側の 2 つの制限は devbase が外し、`devbase up` で作り直した後に効きます。作り直す前に、作業を保存してください。
+プラグインの `compose.yml` の書き方によっては外しません（[条件](../../plugin-dev/compose-yml-guidelines.md#8-dev-サービスの-security_opt)）。
 
 ```
 devbase userns status

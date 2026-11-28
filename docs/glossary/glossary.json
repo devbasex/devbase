@@ -192,6 +192,18 @@
       "source": "docs/specifications/compose-profiles.md"
     },
     {
+      "term": "dev のインスタンス",
+      "context": "compose",
+      "meaning": "生成物の中で、開発サービス名のサービスをコンテナの数だけ複製した <開発サービス名>-1..-N。dev コンテナはこれから起動する",
+      "source": "docs/specifications/dev-security-opt.md"
+    },
+    {
+      "term": "security_opt の種類",
+      "context": "compose",
+      "meaning": "security_opt の 1 項目の、最初の = より前の語（= が無ければ最初の : より前、どちらも無ければ項目そのもの）。seccomp・apparmor・no-new-privileges など",
+      "source": "docs/specifications/dev-security-opt.md"
+    },
+    {
       "term": "窓",
       "context": "editor",
       "meaning": "dev コンテナへ Dev Containers 拡張で接続した VS Code のウィンドウ",
