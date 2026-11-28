@@ -1,5 +1,8 @@
 # 生成物の dev のインスタンス: 既定で user namespace を作れるようにする（#534）
 
+省いた文書: 実装計画（課題 1・公開インタフェース 変わらない・触るファイル 4・設計書を省いていない・準備のリファクタリングをしない）
+省いた文書: 実行計画（課題 1・PR 1）
+
 これまで、ホストの userns の制限（`kernel.apparmor_restrict_unprivileged_userns`）を 0 にしても（#533）、Docker の既定の seccomp と AppArmor が dev コンテナの中で user namespace を作る操作を止めていたため、プラグインごとに `compose.yml` へ `security_opt` を書かないと codex のサンドボックス（bubblewrap で読み取り専用の囲いを作る機能）が動かなかった。この設計では、devbase が生成物（`.docker-compose.scale.yml`）の dev のインスタンスへ `seccomp=unconfined` と `apparmor=unconfined` を足し、プロジェクトが自分で書いた種類は足さずに残す。devbase の追加を断りたいプロジェクトは、`compose.yml` に Docker の既定の値を書いて断る。絞った seccomp のプロファイルなど採らなかった案は「決定の記録」に、確かめた一次情報は末尾の「外部の調査」にある。
 
 ## 今の姿
@@ -49,6 +52,7 @@ flowchart TD
 
 この設計では、ほかに次のようにする。
 
+- dev サービスに `extends` があるときは、どちらの種類も足さない。足す種類があれば警告を 1 行出す（決定 2。上の図は `extends` が無い場合である）
 - dev 以外のサービスと、`compose.yml` 自体は変えない
 - devbase の追加を断り、Docker の既定の制限のままにしたいプロジェクトは、dev サービスの `compose.yml` に `seccomp=builtin` と `apparmor=docker-default`（Docker の既定）を書く。どちらの種類も書いてあるので、devbase はこの変更の後も何も足さない
 - 動いている dev コンテナは、利用者が `devbase up` で作り直したときから新しい設定で立つ。`devbase scale` で足したインスタンスだけが先に新しい設定で立つ
@@ -73,7 +77,8 @@ flowchart TD
 - 採らなかった案: いつも後ろへ足す（同じ値なら Compose の検証で止まり、別の値ならプラグインの値を黙って上書きする）
 - 採らなかった案: 同じ値だけを足さない（`seccomp=/path/profile.json` のような別の値の後ろに足すと、後の値が効いてプラグインの選んだプロファイルが外れる）
 - 採らなかった案: プロジェクトの値を devbase の値で置き換える（プラグインが選んだ seccomp・AppArmor のプロファイルを奪う）
-- **代償**: 種類を書いたプロジェクトは、その種類について devbase の既定を受けない。`seccomp` だけを書いたプロジェクトには `apparmor=unconfined` だけが足される
+- **`extends` がある場合**: dev サービスに `extends` があれば足さず、dev サービスに直接書かれていない種類があれば警告を出す。生成物には `extends` が残り、Compose は継承元の項目の後ろへ dev の項目を並べるので、足すと継承元の制限が外れる（Compose v5.6.1 の `docker compose config` で、別ファイルと同じファイルの継承の結合結果を確かめた。継承元と同じ値は重複がまとめられ、検証を通った）。継承元をたどって種類を集める案は採らない（ファイルのパス・変数の展開・多段の継承を devbase が Compose と同じに解く必要があり、読み違えると制限が黙って外れる）。そのプロジェクトは、必要な値を dev サービスに直接書く
+- **代償**: `extends` を使うプロジェクトは、devbase の既定を受けない。また、種類を書いたプロジェクトは、その種類について devbase の既定を受けない。`seccomp` だけを書いたプロジェクトには `apparmor=unconfined` だけが足される
 - 根拠: Value 3（MVV バージョン 1）
 
 ### 決定 3: 古い devbase でもプラグインが動くよう、追加を断る手段は新しい設定のキーでなく compose.yml の security_opt にする
@@ -127,11 +132,14 @@ flowchart TD
 | 6 | dev に `seccomp:unconfined` を書く | `=` だけで種類を読む |
 | 7 | dev に `seccomp=builtin`・`apparmor=docker-default` を書く | 既定の値を見落として足す |
 | 8 | dev の `security_opt` を文字列にして生成し、値と警告を見る | 例外で生成が止まる・値を書き換える |
+| 14・決定 2（`extends`） | `extends` の 3 つの書き方で生成し、値が足されないことと警告を見る。両方の種類を直接書いた場合は警告が出ないことを見る | `extends` を見ずに足す・常に警告する |
 | 9 | `docker_home` と `remote=True` を渡して生成する | リモートの経路で足さない |
 | 10 | 既存の `cmd_scale` のテストが `--no-recreate` を渡すことを確かめる（変えない） | `--no-recreate` を外す |
 | 3（Compose の検証） | 実装の確かめで、一時のディレクトリの生成物へ `docker compose config` を打つ（テストには入れない。テストが実の docker に触らないため） | — |
 
 ## どこを変えるか
+
+レビューの単位は #534 の 1 つ、リファクタリングの時機は TDD のステップだけ（実装計画を省いたため）。
 
 詳細設計は別ファイル（[issue-534-design-detail.md](./issue-534-design-detail.md)）にした。新設する関数が 2 つあるため。
 

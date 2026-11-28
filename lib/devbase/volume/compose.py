@@ -510,6 +510,56 @@ def _add_host_gateway(service: dict) -> None:
             type(existing).__name__, HOST_GATEWAY_ENTRY)
 
 
+#: dev のインスタンスで user namespace を作れるようにする security_opt (#534)。
+#: Docker の既定の seccomp と AppArmor は user namespace の作成と、その中の mount を止める。
+#: プロジェクトが同じ種類を compose.yml に書いていれば、その種類は足さない。devbase の追加を
+#: 断るプロジェクトは ``seccomp=builtin`` と ``apparmor=docker-default`` (Docker の既定) を書く。
+USERNS_SECURITY_OPT = ('seccomp=unconfined', 'apparmor=unconfined')
+
+
+def _security_opt_kinds(existing: list) -> Set[str]:
+    """``security_opt`` のリストに書かれた種類。文字列でない項目は飛ばす。
+
+    種類は Docker CLI・Compose と同じく、最初の ``=`` より前、``=`` が無ければ最初の ``:``
+    より前、どちらも無ければ項目そのものである。
+    """
+    kinds: Set[str] = set()
+    for item in existing:
+        if isinstance(item, str):
+            separator = '=' if '=' in item else ':'
+            kinds.add(item.split(separator, 1)[0].strip())
+    return kinds
+
+
+def _add_userns_security_opt(service: dict) -> None:
+    """dev のインスタンスへ、書かれていない種類の ``USERNS_SECURITY_OPT`` を後ろへ足す (#534)。
+
+    元の項目の順と値は変えない。リストでない形は触らずに警告を 1 行出す。
+
+    足す種類があるのに ``extends`` を持つサービスにも足さず、警告を 1 行出す。生成物には
+    ``extends`` が残り、Compose は継承元の項目の後ろへ dev の項目を並べる。同じ種類は後の値が
+    効くため、足すと継承元の制限が外れる。継承元に何が書かれているかはここでは分からない。
+    """
+    existing = service.get('security_opt')
+    if existing is not None and not isinstance(existing, list):
+        logger.warning(
+            "security_opt の形式 (%s) を解釈できないため、%s を足せませんでした",
+            type(existing).__name__, ' と '.join(USERNS_SECURITY_OPT))
+        return
+    kinds = _security_opt_kinds(existing or [])
+    missing = [
+        item for item in USERNS_SECURITY_OPT if _security_opt_kinds([item]).isdisjoint(kinds)]
+    if not missing:
+        return
+    if 'extends' in service:
+        logger.warning(
+            "dev サービスに extends があり、継承元の security_opt を確かめられないため、"
+            "%s を足していません。必要な値は dev サービスの security_opt に直接書いてください",
+            ' と '.join(missing))
+        return
+    service['security_opt'] = [*(existing or []), *missing]
+
+
 def _apply_host_gateway(service: dict, environment: Mapping[str, str]) -> None:
     """コンテナからホストの loopback へ届かせる設定を dev のインスタンスへ当てる (#295)。
 
@@ -553,6 +603,8 @@ def _build_dev_instance(
     # Insert tini as PID 1 so orphaned children are reaped (no zombies).
     # setdefault keeps an explicit `init: false` if the project set one.
     service.setdefault('init', True)
+    # codex のサンドボックスなど user namespace を作る道具を動かす。dev 以外のサービスには足さない。
+    _add_userns_security_opt(service)
 
     _mask_secret_environment(service, secret_env_names)
     # 機密の伏せ字化のあとに載せる。devbase 由来の値 (clone プラン等) は機密では

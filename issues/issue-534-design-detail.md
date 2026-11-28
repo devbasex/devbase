@@ -25,11 +25,11 @@ tests/volume/
 | `lib/devbase/volume/compose.py` | 変更 | dev のインスタンスへ、プロジェクトが書いていない種類の `security_opt` を足す | 標準ライブラリ・`devbase.log` | モジュール | `USERNS_SECURITY_OPT`（新設の定数）、`_security_opt_kinds`・`_add_userns_security_opt`（新設）、`_build_dev_instance`（変更） |
 | `docs/plugin-dev/compose-yml-guidelines.md` | 変更 | 末尾に節を 1 つ足し、devbase が足す 2 つ、プロジェクトが書いた種類には足さない規則、追加の断り方をプラグインの作者へ伝える | — | — | 「7. チェックリスト」の後ろへ節を 1 つ足す |
 | `CHANGELOG.md` | 変更 | 利用者へ、制限が外れること・効く時点・追加の断り方を伝える | — | — | `[Unreleased]` の行 |
-| `tests/volume/test_compose_security_opt.py` | 新設 | 受け入れ条件 1〜9 を、生成物の中身で確かめる | `devbase.volume.compose`・`tests/volume/conftest.py` | モジュール | テスト関数 |
+| `tests/volume/test_compose_security_opt.py` | 新設 | 受け入れ条件 1〜9・14 を、生成物の中身で確かめる | `devbase.volume.compose`・`tests/volume/conftest.py` | モジュール | テスト関数 |
 
 ## security_opt の足し方（`lib/devbase/volume/compose.py`）
 
-満たす決定: 決定 1・2・3・4、受け入れ条件 1〜9
+満たす決定: 決定 1・2・3・4、受け入れ条件 1〜9・14
 
 ### 関数の仕様
 
@@ -50,7 +50,7 @@ tests/volume/
 
   - 副作用: 無し
 - `_add_userns_security_opt`
-  - 事後条件: `security_opt` が無い（キーが無いか `None`）なら `list(USERNS_SECURITY_OPT)` を入れる。リストなら、`USERNS_SECURITY_OPT` の各項目のうち種類が `_security_opt_kinds` に無いものを、定数の順で後ろへ足す。元の項目の順と値は変えない
+  - 事後条件: `security_opt` が無い（キーが無いか `None`）なら `list(USERNS_SECURITY_OPT)` を入れる。リストなら、`USERNS_SECURITY_OPT` の各項目のうち種類が `_security_opt_kinds` に無いものを、定数の順で後ろへ足す。元の項目の順と値は変えない。ただし、足す項目があるサービスに `extends` があれば、何も足さずに警告「dev サービスに extends があり、継承元の security_opt を確かめられないため、<足さなかった値> を足していません。必要な値は dev サービスの security_opt に直接書いてください」を 1 行出す（`security_opt` のキーも作らない。理由は設計文書の決定 2）
   - 副作用: `service['security_opt']` の書き換え。リストでも `None` でもない形なら書き換えず、警告を 1 行出す
 - `_build_dev_instance` の変更の前と後: これまでは、dev サービスに書かれた `security_opt` を生成物へそのままコピーしていた。この設計では、コピーした後に上の規則で足す。dev 以外のサービスは `_build_scaled_services` の別の分岐で作るので、呼ばない（決定 4）
 
@@ -71,6 +71,8 @@ tests/volume/
 | リスト | `apparmor` だけ | 元の項目の後ろに `seccomp=unconfined` |
 | リスト | 両方 | 元のまま |
 | ほかの形 | — | 元のまま、警告 1 行 |
+
+上の表のうちリストと「無い・`None`」の行は、`extends` が無い場合である。`extends` があり、足す項目がある場合は、元のまま警告を 1 行出す。
 
 ### 内部のデータと定数
 
@@ -103,9 +105,9 @@ tests/volume/
 
 ## テスト（`tests/volume/test_compose_security_opt.py`）
 
-満たす決定: 決定 1〜4、受け入れ条件 1〜9
+満たす決定: 決定 1〜4、受け入れ条件 1〜9・14
 
 - 書き方は `tests/volume/test_compose_host_gateway.py` に合わせる。`tmp_path` へ `chdir` し、`tests/volume/conftest.py` の `write_compose` と `load_scaled` で生成物を読む。dev と `db` の 2 つのサービスで組む
-- 設計文書の「テスト設計」の 1〜9 の行を 1 つずつテスト関数にする。8 は `caplog` で警告を見る
+- 設計文書の「テスト設計」の 1〜9 と 14 の行をテスト関数にする。8 と 14 は `caplog` で警告を見る
 - 受け入れ条件 10（`devbase scale` が、動いている dev のインスタンスを作り直さないこと）は、`devbase scale` が `--no-recreate` を渡すことを確かめる既存のテスト（`tests/commands/test_container_scale_order.py`）で確かめられている。新しく足さない。`devbase up` は毎回作り直すので、この条件の対象ではない（設計文書の決定 5）
 - 実の docker に触らない（`docker compose config` は実装の確かめで手で打つ）
