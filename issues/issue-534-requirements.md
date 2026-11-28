@@ -29,7 +29,7 @@
 - devbase は生成物だけを `-f` で渡して `docker compose` を打つ（`lib/devbase/volume/compose.py` の `generate_scaled_compose`）
 - dev のインスタンスは、dev サービスをコピーしたものに、devbase が `init: true`・ボリューム・環境変数・`host.docker.internal:host-gateway` を足したものである。プロジェクトが同じものを自分で書いていれば、その指定を残して足さない（`init` は `setdefault`、`extra_hosts` は同じ名前があれば足さない）
 - dev 以外のサービス（db など）は、コピーして `init: true` を足すだけで、`security_opt` には触らない
-- `devbase scale` は `up -d --no-recreate` で、足したインスタンスだけを作り、動いているコンテナを作り直さない。`devbase up` は生成物と構成の違うコンテナを作り直す
+- `devbase scale` は `up -d --no-recreate` で、足したインスタンスだけを作り、動いているコンテナを作り直さない。`devbase up` は構成が変わったかどうかによらず、毎回旧構成で `docker compose down` を打ってから `up` し、すべてのコンテナを作り直す
 - Compose は `security_opt` に同じ値が 2 回あると、検証で止まる（確かめた端末で `services.a.security_opt items at 0 and 1 are equal`）。同じ種類に別の値が並ぶと、後の値が効く（同じ端末で、`seccomp=unconfined` の後に `seccomp=builtin` を置くと `unshare` が止まった）。そのため、無条件に足すと次の 2 つが起きる
   - 既に同じ値を書いたプロジェクトでは、`docker compose` が止まる
   - 別の値を書いたプロジェクトでは、devbase の値が後ろで効き、プロジェクトの値が黙って無効になる
