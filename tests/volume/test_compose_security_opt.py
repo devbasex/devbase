@@ -130,9 +130,10 @@ def test_non_list_is_left_alone_with_one_warning(project, caplog):
     {'service': 'base'},
     {'file': 'base.yml', 'service': 'base'},
 ])
-@pytest.mark.parametrize('written', [None, ['seccomp=/path/profile.json']])
+@pytest.mark.parametrize('written', [
+    None, ['seccomp=/path/profile.json'], ['no-new-privileges:true']])
 def test_extends_is_left_alone_with_warning(project, caplog, extends, written):
-    """継承元の制限を unconfined で上書きしないよう、extends があれば足さない"""
+    """受け入れ条件 14: 継承元の制限を unconfined で上書きしないよう、extends があれば足さない"""
     dev = {'extends': extends}
     if written is not None:
         dev['security_opt'] = list(written)
