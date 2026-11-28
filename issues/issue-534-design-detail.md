@@ -1,6 +1,6 @@
 # #534 の詳細設計: 生成物の dev のインスタンスへ security_opt を足す
 
-設計文書 `issues/issue-534-design.md` の決定を、ファイルと関数の粒度へ下ろした文書である。新設する関数が 2 つあるため、設計文書とは別のファイルにした。
+設計文書 `issues/issue-534-design.md` の決定を、ファイルと関数の粒度へ下ろした文書である。新設する関数が 3 つあるため、設計文書とは別のファイルにした。
 
 この文書の呼び名: 生成物は `devbase up` と `devbase scale` が `compose.yml` から作る `.docker-compose.scale.yml`、dev のインスタンスは生成物の中で dev サービスをコンテナの数だけ複製した `dev-1`〜`dev-N`（`_build_scaled_services` が `_build_dev_instance` で作る）、種類は `security_opt` の各項目の `=` か `:` より前の語である。
 
@@ -35,12 +35,13 @@ tests/volume/
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `_security_opt_kinds` | `lib/devbase/volume/compose.py` | 新設 | `(existing: list) -> Set[str]` | リストの各項目の種類を集める |
-| `_add_userns_security_opt` | 同上 | 新設 | `(service: dict) -> None` | dev のインスタンスへ、書かれていない種類の項目を後ろへ足す |
+| `_security_opt_kind` | `lib/devbase/volume/compose.py` | 新設 | `(item: str) -> str` | 1 項目の種類を返す |
+| `_security_opt_kinds` | 同上 | 新設 | `(existing: list) -> Set[str]` | リストの文字列の項目の種類を `_security_opt_kind` で集める |
+| `_add_userns_security_opt` | 同上 | 新設 | `(service: dict) -> None` | 複製する前の dev サービスへ、書かれていない種類の項目を後ろへ足す |
 | `_build_scaled_services` | 同上 | 変更（シグネチャは変えない） | 今のまま | dev のインスタンスを複製する前に、dev サービスのコピーへ `_add_userns_security_opt` を 1 回呼ぶ。どのインスタンスにも同じ結果になるので、警告もインスタンスの数によらず 1 行になる（受け入れ条件 8・14） |
 
-- `_security_opt_kinds`
-  - 事後条件: 文字列の項目ごとに、次の表の規則で種類を取り、前後の空白を除いて集める。文字列でない項目は飛ばす。規則は Docker CLI と Compose が `--security-opt` の値をキーと値に分ける規則に合わせる（設計文書の「外部の調査」の PRD1・PRD2）
+- `_security_opt_kind`
+  - 事後条件: 次の表の規則で種類を取り、前後の空白を除いて返す。規則は Docker CLI と Compose が `--security-opt` の値をキーと値に分ける規則に合わせる（設計文書の「外部の調査」の PRD1・PRD2）
 
     | 項目の形 | 種類 | 例 |
     | --- | --- | --- |
@@ -49,10 +50,13 @@ tests/volume/
     | どちらも含まない | 項目そのもの | `no-new-privileges` → `no-new-privileges` |
 
   - 副作用: 無し
+- `_security_opt_kinds`
+  - 事後条件: 文字列の項目ごとに `_security_opt_kind` で種類を取って集める。文字列でない項目は飛ばす
+  - 副作用: 無し
 - `_add_userns_security_opt`
   - 事後条件: `security_opt` が無い（キーが無いか `None`）なら `list(USERNS_SECURITY_OPT)` を入れる。リストなら、`USERNS_SECURITY_OPT` の各項目のうち種類が `_security_opt_kinds` に無いものを、定数の順で後ろへ足す。元の項目の順と値は変えない。ただし、足す項目があるサービスに `extends` があれば、何も足さずに警告「dev サービスに extends があり、継承元の security_opt を確かめられないため、<足さなかった値> を足していません。必要な値は dev サービスの security_opt に直接書いてください」を 1 行出す（`security_opt` のキーも作らない。理由は設計文書の決定 2）
   - 副作用: `service['security_opt']` の書き換え。リストでも `None` でもない形なら書き換えず、警告を 1 行出す
-- `_build_scaled_services` の変更の前と後: これまでは、dev サービスに書かれた `security_opt` を生成物へそのままコピーしていた。この設計では、dev サービスのコピーへ上の規則で 1 回足してから、各 dev のインスタンスへ複製する（初めはインスタンスごとに `_build_dev_instance` で足し、警告がインスタンスの数だけ出ていた。PR #540 のレビューの r3-1 で直した）。dev 以外のサービスは `_build_scaled_services` の別の分岐で作るので、呼ばない（決定 4）
+- `_build_scaled_services` の変更の前と後: これまでは、dev サービスに書かれた `security_opt` を生成物へそのままコピーしていた。この設計では、dev サービスのコピーへ上の規則で 1 回足してから、各 dev のインスタンスへ複製する。インスタンスごとに足さないのは、同じ警告がインスタンスの数だけ出るためである。dev 以外のサービスは `_build_scaled_services` の別の分岐で作るので、呼ばない（決定 4）
 
 ### 異常系の処理
 

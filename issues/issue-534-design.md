@@ -17,7 +17,8 @@ flowchart LR
     B --> F[(.docker-compose.scale.yml<br>生成物)]
     O --> F
     F -->|-f で単独に渡す| D[docker compose up]
-    B -.->|ここに足す| S[security_opt]
+    G -.->|複製の前の dev サービスに 1 回足す<br>_build_scaled_services| S[security_opt]
+    S -.-> B
 ```
 
 - 生成物は `compose.yml` に重ねるファイルではなく、単独で `-f` に渡す（`lib/devbase/commands/container.py`）。dev のインスタンスは dev サービスのディープコピーから作るので、プロジェクトが書いた `security_opt` はそのまま生成物に入る
@@ -141,7 +142,7 @@ flowchart TD
 
 レビューの単位は #534 の 1 つ、リファクタリングの時機は TDD のステップだけ（実装計画を省いたため）。
 
-詳細設計は別ファイル（[issue-534-design-detail.md](./issue-534-design-detail.md)）にした。新設する関数が 2 つあるため。
+詳細設計は別ファイル（[issue-534-design-detail.md](./issue-534-design-detail.md)）にした。新設する関数が 3 つあるため。
 
 ## 設計の結果
 
