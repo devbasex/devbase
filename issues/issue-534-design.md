@@ -1,6 +1,6 @@
 # 生成物の dev のインスタンス: 既定で user namespace を作れるようにする（#534）
 
-これまで、ホストの userns の制限を外しても（#533）、Docker の既定の seccomp と AppArmor が dev コンテナの中で user namespace を作る操作を止めていたため、プラグインごとに `compose.yml` へ `security_opt` を書かないと codex のサンドボックス（bubblewrap で読み取り専用の囲いを作る機能）が動かなかった。この設計では、devbase が生成物（`.docker-compose.scale.yml`）の dev のインスタンスへ `seccomp=unconfined` と `apparmor=unconfined` を足し、プロジェクトが自分で書いた種類は足さずに残す。devbase の追加を断りたいプロジェクトは、`compose.yml` に Docker の既定の値を書いて断る。絞った seccomp のプロファイルなど採らなかった案は「決定の記録」に、確かめた一次情報は末尾の「外部の調査」にある。
+これまで、ホストの userns の制限（`kernel.apparmor_restrict_unprivileged_userns`）を 0 にしても（#533）、Docker の既定の seccomp と AppArmor が dev コンテナの中で user namespace を作る操作を止めていたため、プラグインごとに `compose.yml` へ `security_opt` を書かないと codex のサンドボックス（bubblewrap で読み取り専用の囲いを作る機能）が動かなかった。この設計では、devbase が生成物（`.docker-compose.scale.yml`）の dev のインスタンスへ `seccomp=unconfined` と `apparmor=unconfined` を足し、プロジェクトが自分で書いた種類は足さずに残す。devbase の追加を断りたいプロジェクトは、`compose.yml` に Docker の既定の値を書いて断る。絞った seccomp のプロファイルなど採らなかった案は「決定の記録」に、確かめた一次情報は末尾の「外部の調査」にある。
 
 ## 今の姿
 

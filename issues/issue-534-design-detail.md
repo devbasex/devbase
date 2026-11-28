@@ -58,7 +58,7 @@ tests/volume/
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `_add_userns_security_opt` | `security_opt` がリストでない | `compose.yml` の書き誤り（Compose の仕様はリスト） | `isinstance` | 触らずに続ける | 警告「security_opt の形式 (<型名>) を解釈できないため、seccomp=unconfined と apparmor=unconfined を足せませんでした」。生成は続け、警告のほかは何も出さない。誤った形の値はそのまま残るので、後の `docker compose` が検証の誤りで止まる | 無し。直して再実行できる |
+| `_add_userns_security_opt` | `security_opt` がリストでない | `compose.yml` の書き誤り（Compose の仕様はリスト） | `isinstance` | 触らずに続ける | 警告「security_opt の形式 (<型名>) を解釈できないため、seccomp=unconfined と apparmor=unconfined を足せませんでした」。devbase は警告を 1 行出し、生成を続ける。値はそのまま残るので、続く `docker compose` が検証エラーで止まり、`devbase up` は `docker compose` が失敗したときの今の扱いのまま終わる。この関数は終了コードを決めない | 無し。直して再実行できる |
 | `_security_opt_kinds` | 文字列でない項目 | 書き誤り | `isinstance` | 飛ばす | 無し | 無し |
 
 ### 処理の手順

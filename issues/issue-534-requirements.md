@@ -1,8 +1,8 @@
 ## 何が起きたか
 
-2026-11-28、devbase の dev コンテナの中で、codex のサンドボックス（bubblewrap でファイルを読み取り専用にした囲いを作り、その中で命令を動かす機能）が動かなかった。ホストの userns の制限を #533 で外した後も同じだった。
+2026-11-28、devbase の dev コンテナの中で、codex のサンドボックス（bubblewrap でファイルを読み取り専用にした囲いを作り、その中で命令を動かす機能）が動かなかった。ホストの userns の制限（sysctl の `kernel.apparmor_restrict_unprivileged_userns`。1 のとき、AppArmor が特権の無いプロセスによる user namespace の作成を止める）を、#533 で 0 にした後も同じだった。
 
-原因は、Docker がコンテナに既定で掛けている 2 つの制限（seccomp と AppArmor）だった。この 2 つが、コンテナの中で囲い（user namespace）を作る操作を止めていた。確かめた端末（Ubuntu 24.04・Docker 29.9.2・Compose v5.6.1、AppArmor と seccomp が有効）では、次のとおりだった。
+原因は、Docker がコンテナに既定で掛けている 2 つの制限（seccomp と AppArmor）だった。この 2 つが、サンドボックスが内部で使う Linux の分離の仕組み（user namespace）を作る操作を止めていた。確かめた端末（Ubuntu 24.04・Docker 29.9.2・Compose v5.6.1、AppArmor と seccomp が有効）では、次のとおりだった。
 
 - `docker run --rm --entrypoint bash devbase-base:latest -c 'unshare -Ur true'` は `Operation not permitted` で失敗した
 - `--security-opt seccomp=unconfined --security-opt apparmor=unconfined` を付けると通った
@@ -23,7 +23,7 @@
 | --- | --- |
 | 生成物 | `devbase up` と `devbase scale` が、プロジェクトの `compose.yml` から作る `.docker-compose.scale.yml` |
 | dev サービス | `compose.yml` の開発用のサービス（既定の名前は `dev`。`DEV_SERVICE_NAME` で変えられる） |
-| dev のインスタンス | 生成物の中で、dev サービスをコンテナの数だけ複製した `dev-1`〜`dev-N`。dev コンテナはこれから立つ |
+| dev のインスタンス | 生成物の中で、dev サービスをコンテナの数だけ複製した `dev-1`〜`dev-N`。dev コンテナは、この dev のインスタンスから起動する |
 | 種類 | `security_opt` の各項目の、`=` か `:` より前の語（`seccomp`・`apparmor`・`no-new-privileges` など） |
 
 - devbase は生成物だけを `-f` で渡して `docker compose` を打つ（`lib/devbase/volume/compose.py` の `generate_scaled_compose`）
@@ -46,7 +46,8 @@
 
 ## 今の利用者への影響と互換
 
-- 動いている dev コンテナは、`devbase up` で作り直すまで今のまま動く。作り直すとサンドボックスが使えるようになる。`devbase up` は動いているコンテナを作り直して作業を止め得るので、実際の利用者の環境で打つには利用者の承認が要る（プロジェクトの規則 P3）
+- 動いている dev コンテナは、`devbase up` で作り直すまで今のまま動く。作り直すと、ホストの `kernel.apparmor_restrict_unprivileged_userns` が 0（#533 の `devbase init` か `devbase userns apply` で済む）なら、サンドボックスが使えるようになる
+- `devbase up` は動いているコンテナを作り直して作業を止め得る。作り直す時期は利用者が決める。開発チームや AI が利用者の環境で打つときは、利用者の承認を取る（プロジェクトの規則 P3）
 - 作り直す前に `devbase scale` でコンテナを足すと、足したコンテナだけがサンドボックスを使える。同じプロジェクトに、使えるコンテナと使えないコンテナが並ぶ
 - `compose.yml` に既に 2 つを書いたプロジェクトは、dev のインスタンスがこれまでと同じになる
 - devbase の設定のキーは増やさない。そのため、古い devbase と新しいプラグイン、新しい devbase と古いプラグインのどちらの組み合わせでも、`compose.yml` はこれまでどおり読める。ただし、devbase の追加を当てにして `security_opt` を書かなくなったプラグインは、古い devbase ではサンドボックスが動かない
@@ -79,8 +80,11 @@
 
 ## 前提
 
-- 前提 1: dev コンテナの中で user namespace を作るには、ホスト（コンテナが動くカーネル）の userns の制限が 0 であることと、seccomp と AppArmor の両方の制限を外すことが要る。seccomp だけを外すと `unshare -Ur true` は通るが、user namespace の中の `mount` を AppArmor が `Permission denied` で止める（確かめた端末で `unshare -Urm mount -t tmpfs none /mnt`）
-- 前提 2: `apparmor=unconfined` は、AppArmor の無いカーネル（macOS の Docker Desktop の VM など）でも、コンテナの作成を止めない。確かめた端末（Linux）では確かめたが、macOS では確かめていない。リリースの後に macOS の端末で確かめる。止まった場合は、プラグインの `compose.yml` に `apparmor=docker-default` を書けば devbase は `apparmor=unconfined` を足さない
+- 前提 1: dev コンテナの中で user namespace を作るには、ホスト（コンテナが動くカーネル）の `kernel.apparmor_restrict_unprivileged_userns` が 0 であること（キーの無いカーネルでは、この条件は要らない）と、seccomp と AppArmor の両方の制限を外すことが要る。seccomp だけを外すと `unshare -Ur true` は通るが、user namespace の中の `mount` を AppArmor が `Permission denied` で止める（確かめた端末で `unshare -Urm mount -t tmpfs none /mnt`）
+- 前提 2: `apparmor=unconfined` は、AppArmor の無いカーネル（macOS の Docker Desktop の VM など）でもコンテナの作成を止めない、と見込んでいる。AppArmor が有効な確かめた端末では、コンテナが作られることを確かめた。AppArmor の無いカーネルでは確かめていない
+  - 見込みが外れた場合: `security_opt` を書いていないプロジェクトで、その端末の `devbase up` が dev コンテナを作れずに失敗する
+  - 確かめる時期: リリースの後、macOS の端末で
+  - 外れたときの避け方: プラグインの作者が `compose.yml` に `apparmor=docker-default` を書けば、devbase は `apparmor=unconfined` を足さない。利用者はプラグインの作者に連絡する
 - 前提 3: `seccomp=builtin` と `apparmor=docker-default` は、確かめた端末の Docker と Compose で、Docker の既定のプロファイルを指す値として受け付けられ、`unshare` を止めた。古い Compose での扱いは確かめていない
 
 ## 受け入れ条件
@@ -97,7 +101,7 @@
 - [ ] 10. `devbase scale` はこれまでどおり `up -d --no-recreate` で、動いている dev のインスタンスを作り直さない（退行しない）
 - [ ] 11. `docs/plugin-dev/compose-yml-guidelines.md` に、devbase が足す 2 つ、プロジェクトが書いた種類を残すこと、追加の断り方（受け入れ条件 7 の値）が書かれている
 - [ ] 12. テストの全体（`env -u DEVBASE_ROOT uv run --locked pytest tests/ -q`）が通る
-- [ ] 13. 前提: `security_opt` を書いていないプロジェクトの dev コンテナを、`devbase up` で作り直した。操作: コンテナの中で `unshare -Ur true` と `codex sandbox -- true`。結果: どちらも終了コード 0（ホストの userns の制限が 0 の Linux の端末）
+- [ ] 13. 前提: `security_opt` を書いていないプロジェクトの dev コンテナを、`devbase up` で作り直した。操作: コンテナの中で `unshare -Ur true` と `codex sandbox -- true`。結果: どちらも終了コード 0（ホストの `kernel.apparmor_restrict_unprivileged_userns` が 0 の Linux の端末）
 
 ## 非機能の条件
 
@@ -143,7 +147,7 @@ seccomp と AppArmor の制限が無くなると、dev コンテナの中の道�
 
 | # | 条件 | 推定の根拠 | この要求での扱い |
 | --- | --- | --- | --- |
-| S1 | #534 の本文にあった受け入れ条件「設定の無いプロジェクトの compose は今と変わらない」（この文書の受け入れ条件 2 とは別）は、プロジェクトが設定で有効にしたときだけ足す方式を前提にしていた。持ち主の方針（既定で足す）に合わせ、「プロジェクトが自分で書いた種類は変わらない」と読み替える | #534 の本文と持ち主のコメント（2026-11-28） | 受け入れ条件 3・5〜7 |
+| S1 | #534 の本文にあった受け入れ条件「設定の無いプロジェクトの compose は今と変わらない」（この文書の受け入れ条件 2 とは別）は採らない。この条件は、プロジェクトが設定で有効にしたときだけ足す方式を前提にしていた。持ち主の方針（既定で足す）に合わせ、代わりに「プロジェクトが自分で書いた種類は変わらない」を受け入れ条件にする | #534 の本文と持ち主のコメント（2026-11-28） | 受け入れ条件 3・5〜7 |
 | S2 | 追加を断る手段を `compose.yml` の `security_opt` にし、`project.yml` の新しいキーや環境変数を足さない。devbase は `project.yml` に知らないキーがあるとエラーで止まるので、新しいキーを書いたプラグインは古い devbase で動かなくなる | 持ち主のコメントの「外したいプロジェクトの止め方」 | 受け入れ条件 7・11、含まない |
 | S3 | 「絞った seccomp のプロファイル」は採らない | #534 の本文の起票者の推定と、持ち主の方針 | 含まない |
 
