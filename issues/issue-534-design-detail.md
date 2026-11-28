@@ -107,5 +107,5 @@ tests/volume/
 
 - 書き方は `tests/volume/test_compose_host_gateway.py` に合わせる。`tmp_path` へ `chdir` し、`tests/volume/conftest.py` の `write_compose` と `load_scaled` で生成物を読む。dev と `db` の 2 つのサービスで組む
 - 設計文書の「テスト設計」の 1〜9 の行を 1 つずつテスト関数にする。8 は `caplog` で警告を見る
-- 受け入れ条件 10（動いているコンテナを作り直さないこと）は、`--no-recreate` を渡すことを確かめる既存のテスト（`tests/commands/test_container_scale_order.py`）で確かめられている。新しく足さない
+- 受け入れ条件 10（`devbase scale` が、動いている dev のインスタンスを作り直さないこと）は、`devbase scale` が `--no-recreate` を渡すことを確かめる既存のテスト（`tests/commands/test_container_scale_order.py`）で確かめられている。新しく足さない。`devbase up` は毎回作り直すので、この条件の対象ではない（設計文書の決定 5）
 - 実の docker に触らない（`docker compose config` は実装の確かめで手で打つ）
