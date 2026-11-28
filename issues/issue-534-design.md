@@ -19,7 +19,7 @@ flowchart LR
 
 - 生成物は `compose.yml` に重ねるファイルではなく、単独で `-f` に渡す（`lib/devbase/commands/container.py`）。dev のインスタンスは dev サービスのディープコピーから作るので、プロジェクトが書いた `security_opt` はそのまま生成物に入る
 - `_build_dev_instance`（`lib/devbase/volume/compose.py`）は、コピーした dev サービスへ devbase の設定を足す 1 か所である。今ある足し方はどれも、プロジェクトが同じものを書いていれば残して足さない（`init` は `setdefault`、`extra_hosts` は同じ名前があれば足さない、VS Code Server のボリュームは同じパスがあれば足さない）
-- `devbase scale` は `up -d --no-recreate` で、動いている dev のインスタンスを作り直さない。`devbase up` は構成の変わったコンテナを作り直す
+- `devbase scale` は `up -d --no-recreate` で、動いている dev のインスタンスを作り直さない。`devbase up` は構成が変わったかどうかによらず、毎回すべてのコンテナを作り直す（`_run_deploy_pipeline` が旧構成で `docker compose down -t0` を打ってから `up` する）
 
 ## 文脈と制約
 
@@ -98,7 +98,9 @@ flowchart TD
 
 - **質問**: 更新した後、動いている dev コンテナへいつ効かせるか
 - **選んだ案**: devbase は何も作り直さない。`devbase up` で作り直したときから効く。`devbase scale` は今と同じく `--no-recreate` で、足したインスタンスだけが新しい設定で立つ。`CHANGELOG.md` に「`devbase up` で作り直すまで効かない」と書く
-- **代償**: 更新の後の最初の `devbase up`（TUI の「再起動 (up)」も含む）は、生成物の dev のインスタンスの構成が変わったため、そのプロジェクトの dev コンテナをすべて作り直す。利用者が `compose.yml` を変えていなくても起きる。作り直すと、ボリュームの外でコンテナに加えた変更と、動いているプロセスは失われる。利用者がふだんどおり `devbase up` を打って予告なく作業を失わないよう、`CHANGELOG.md` にこのことを書き、作り直す時期を利用者が選ぶよう案内する
+- **代償**: 動いている dev コンテナは、利用者が次に `devbase up`（TUI の「再起動 (up)」も含む）を打つまで、user namespace を作れないままである。`CHANGELOG.md` に、効かせるには `devbase up` で作り直すことを書く
+- この変更は、`devbase up` で作業を失う経路を増やさない。`devbase up` は、この変更の前から毎回、旧構成で `docker compose down -t0` を打ってから `up` するので、構成が変わったかどうかによらずプロジェクトの dev コンテナをすべて作り直す（`lib/devbase/commands/container.py` の `_run_deploy_pipeline`）。ボリュームの外の変更と動いているプロセスが消えることは、どの `devbase up` でも同じである（`CHANGELOG.md` の既存の項目にも「`devbase up` でコンテナを作り直すたびに消える」とある）
+- 採らなかった案: 構成の変わる dev コンテナがあるときに、`devbase up` が作り直す旨を出して確認を取るか、警告を出す（`devbase up` は構成が変わらなくても毎回作り直すので、この変更のときだけ確認や警告を出しても失う作業は変わらない。毎回の作り直しへの確認は、この課題の目的の外である）
 - 採らなかった案: 更新の後に devbase が dev コンテナを作り直す（動いている作業を止める。`devbase up` は利用者の承認が要る操作である）
 - **代償**: `devbase scale` の後は、同じプロジェクトに設定の違う dev のインスタンスが並ぶことがある（足したものだけが user namespace を作れる）
 - 根拠: P3（MVV バージョン 1）

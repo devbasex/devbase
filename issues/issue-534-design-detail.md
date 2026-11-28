@@ -24,7 +24,7 @@ tests/volume/
 | --- | --- | --- | --- | --- | --- |
 | `lib/devbase/volume/compose.py` | 変更 | dev のインスタンスへ、プロジェクトが書いていない種類の `security_opt` を足す | 標準ライブラリ・`devbase.log` | モジュール | `USERNS_SECURITY_OPT`（新設の定数）、`_security_opt_kinds`・`_add_userns_security_opt`（新設）、`_build_dev_instance`（変更） |
 | `docs/plugin-dev/compose-yml-guidelines.md` | 変更 | 末尾に節を 1 つ足し、devbase が足す 2 つ、プロジェクトが書いた種類には足さない規則、追加の断り方をプラグインの作者へ伝える | — | — | 「7. チェックリスト」の後ろへ節を 1 つ足す |
-| `CHANGELOG.md` | 変更 | 利用者へ、制限が外れること・効く時点・更新の後の最初の `devbase up` が dev コンテナを作り直すこと・追加の断り方を伝える | — | — | `[Unreleased]` の行 |
+| `CHANGELOG.md` | 変更 | 利用者へ、制限が外れること・効く時点・追加の断り方を伝える | — | — | `[Unreleased]` の行 |
 | `tests/volume/test_compose_security_opt.py` | 新設 | 受け入れ条件 1〜9 を、生成物の中身で確かめる | `devbase.volume.compose`・`tests/volume/conftest.py` | モジュール | テスト関数 |
 
 ## security_opt の足し方（`lib/devbase/volume/compose.py`）
@@ -93,12 +93,13 @@ tests/volume/
 
 満たす決定: 決定 1・5
 
-`[Unreleased]` に 1 行を足し、次の 4 つを書く。
+`[Unreleased]` に 1 行を足し、次の 3 つを書く。
 
 - 生成物の dev のインスタンスで、既定で seccomp と AppArmor の制限を外すこと
-- `devbase up` で作り直したときから効くこと
-- 更新の後の最初の `devbase up`（TUI の「再起動 (up)」も含む）は、構成が変わったため dev コンテナをすべて作り直すこと。`compose.yml` を変えていなくても起きる。ボリュームの外の変更と、動いているプロセスは失われるので、作り直す時期を選んでほしいこと
+- 動いている dev コンテナには、`devbase up`（TUI の「再起動 (up)」も含む）で作り直したときから効くこと。`devbase up` がこれまでどおり dev コンテナをすべて作り直すので、作業を保存してから打ってほしいこと
 - 追加の断り方の文書へのリンク
+
+`devbase up` は、この変更の前から毎回 dev コンテナをすべて作り直す（設計文書の決定 5）。この変更のために `devbase up` に確認や警告を足すことはしない。
 
 ## テスト（`tests/volume/test_compose_security_opt.py`）
 
