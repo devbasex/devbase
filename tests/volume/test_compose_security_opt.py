@@ -35,6 +35,11 @@ def _generate(project, dev: dict, db: dict | None = None, scale: int = 2,
     return load_scaled(project)['services']
 
 
+def _warnings_containing(caplog, word: str) -> list[logging.LogRecord]:
+    return [r for r in caplog.records
+            if r.levelno == logging.WARNING and word in r.getMessage()]
+
+
 def test_dev_instances_without_security_opt_get_both(project):
     """受け入れ条件 1"""
     services = _generate(project, {'image': 'alpine'})
@@ -115,8 +120,7 @@ def test_non_list_is_left_alone_with_one_warning(project, caplog):
         services = _generate(project, dev, scale=1)
 
     assert services['dev-1']['security_opt'] == 'seccomp=unconfined'
-    warnings = [r for r in caplog.records
-                if r.levelno == logging.WARNING and 'security_opt' in r.getMessage()]
+    warnings = _warnings_containing(caplog, 'security_opt')
     assert len(warnings) == 1
     assert 'str' in warnings[0].getMessage()
 
@@ -137,8 +141,7 @@ def test_extends_is_left_alone_with_warning(project, caplog, extends, written):
         services = _generate(project, dev, scale=1)
 
     assert services['dev-1'].get('security_opt') == written
-    warnings = [r for r in caplog.records
-                if r.levelno == logging.WARNING and 'extends' in r.getMessage()]
+    warnings = _warnings_containing(caplog, 'extends')
     assert len(warnings) == 1
     assert 'apparmor=unconfined' in warnings[0].getMessage()
 
