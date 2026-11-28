@@ -533,7 +533,9 @@ def _security_opt_kinds(existing: list) -> Set[str]:
 
 
 def _add_userns_security_opt(service: dict) -> None:
-    """dev のインスタンスへ、書かれていない種類の ``USERNS_SECURITY_OPT`` を後ろへ足す (#534)。
+    """dev サービスへ、書かれていない種類の ``USERNS_SECURITY_OPT`` を後ろへ足す (#534)。
+
+    複製する前の dev サービスに 1 回だけ当て、結果を各 dev のインスタンスへ写す。
 
     元の項目の順と値は変えない。リストでない形は触らずに警告を 1 行出す。
 
@@ -603,8 +605,6 @@ def _build_dev_instance(
     # Insert tini as PID 1 so orphaned children are reaped (no zombies).
     # setdefault keeps an explicit `init: false` if the project set one.
     service.setdefault('init', True)
-    # codex のサンドボックスなど user namespace を作る道具を動かす。dev 以外のサービスには足さない。
-    _add_userns_security_opt(service)
 
     _mask_secret_environment(service, secret_env_names)
     # 機密の伏せ字化のあとに載せる。devbase 由来の値 (clone プラン等) は機密では
@@ -662,6 +662,11 @@ def _build_scaled_services(
         if targets:
             _mask_secret_environment(copied, secret_names.for_targets(targets))
         scaled_services[service_name] = copied
+
+    # codex のサンドボックスなど user namespace を作る道具を動かす (#534)。dev 以外のサービスには
+    # 足さない。どのインスタンスにも同じ結果になるので、複製の前に 1 回だけ当て、警告も 1 行にする。
+    dev_service = copy.deepcopy(dev_service)
+    _add_userns_security_opt(dev_service)
 
     # dev サービスは従来どおり全件 (共通 + プロジェクト) を対象にする。
     # devbase 自身が機密を注入する前提のサービスであり、env_file を書いていない

@@ -200,3 +200,17 @@ def test_add_userns_security_opt_reads_each_item(written, added):
     _add_userns_security_opt(service)
 
     assert service['security_opt'] == written + added
+
+
+@pytest.mark.parametrize('dev', [
+    {'image': 'alpine', 'security_opt': 'seccomp=unconfined'},
+    {'extends': 'base'},
+], ids=['non-list', 'extends'])
+def test_warning_is_one_line_regardless_of_scale(project, caplog, dev):
+    """受け入れ条件 8・14: 警告は dev のインスタンスの数によらず 1 行"""
+    with caplog.at_level(logging.WARNING):
+        services = _generate(project, dev, scale=3)
+
+    assert [services[f'dev-{i}'].get('security_opt') for i in (1, 2, 3)] == (
+        [dev.get('security_opt')] * 3)
+    assert len(_warnings_containing(caplog, 'security_opt')) == 1

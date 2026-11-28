@@ -22,7 +22,7 @@ tests/volume/
 
 | パス | 種類 | 役割 1 文 | 依存する先 | クラスまたはモジュール | メソッドと最上位の関数 |
 | --- | --- | --- | --- | --- | --- |
-| `lib/devbase/volume/compose.py` | 変更 | dev のインスタンスへ、プロジェクトが書いていない種類の `security_opt` を足す | 標準ライブラリ・`devbase.log` | モジュール | `USERNS_SECURITY_OPT`（新設の定数）、`_security_opt_kinds`・`_add_userns_security_opt`（新設）、`_build_dev_instance`（変更） |
+| `lib/devbase/volume/compose.py` | 変更 | dev のインスタンスへ、プロジェクトが書いていない種類の `security_opt` を足す | 標準ライブラリ・`devbase.log` | モジュール | `USERNS_SECURITY_OPT`（新設の定数）、`_security_opt_kind`・`_security_opt_kinds`・`_add_userns_security_opt`（新設）、`_build_scaled_services`（変更） |
 | `docs/plugin-dev/compose-yml-guidelines.md` | 変更 | 末尾に節を 1 つ足し、devbase が足す 2 つ、プロジェクトが書いた種類には足さない規則、追加の断り方をプラグインの作者へ伝える | — | — | 「7. チェックリスト」の後ろへ節を 1 つ足す |
 | `CHANGELOG.md` | 変更 | 利用者へ、制限が外れること・効く時点・追加の断り方を伝える | — | — | `[Unreleased]` の行 |
 | `tests/volume/test_compose_security_opt.py` | 新設 | 受け入れ条件 1〜9・14 を、生成物の中身で確かめる | `devbase.volume.compose`・`tests/volume/conftest.py` | モジュール | テスト関数 |
@@ -37,7 +37,7 @@ tests/volume/
 | --- | --- | --- | --- | --- |
 | `_security_opt_kinds` | `lib/devbase/volume/compose.py` | 新設 | `(existing: list) -> Set[str]` | リストの各項目の種類を集める |
 | `_add_userns_security_opt` | 同上 | 新設 | `(service: dict) -> None` | dev のインスタンスへ、書かれていない種類の項目を後ろへ足す |
-| `_build_dev_instance` | 同上 | 変更（シグネチャは変えない） | 今のまま | `init` の `setdefault` の後に `_add_userns_security_opt(service)` を呼ぶ |
+| `_build_scaled_services` | 同上 | 変更（シグネチャは変えない） | 今のまま | dev のインスタンスを複製する前に、dev サービスのコピーへ `_add_userns_security_opt` を 1 回呼ぶ。どのインスタンスにも同じ結果になるので、警告もインスタンスの数によらず 1 行になる（受け入れ条件 8・14） |
 
 - `_security_opt_kinds`
   - 事後条件: 文字列の項目ごとに、次の表の規則で種類を取り、前後の空白を除いて集める。文字列でない項目は飛ばす。規則は Docker CLI と Compose が `--security-opt` の値をキーと値に分ける規則に合わせる（設計文書の「外部の調査」の PRD1・PRD2）
@@ -52,7 +52,7 @@ tests/volume/
 - `_add_userns_security_opt`
   - 事後条件: `security_opt` が無い（キーが無いか `None`）なら `list(USERNS_SECURITY_OPT)` を入れる。リストなら、`USERNS_SECURITY_OPT` の各項目のうち種類が `_security_opt_kinds` に無いものを、定数の順で後ろへ足す。元の項目の順と値は変えない。ただし、足す項目があるサービスに `extends` があれば、何も足さずに警告「dev サービスに extends があり、継承元の security_opt を確かめられないため、<足さなかった値> を足していません。必要な値は dev サービスの security_opt に直接書いてください」を 1 行出す（`security_opt` のキーも作らない。理由は設計文書の決定 2）
   - 副作用: `service['security_opt']` の書き換え。リストでも `None` でもない形なら書き換えず、警告を 1 行出す
-- `_build_dev_instance` の変更の前と後: これまでは、dev サービスに書かれた `security_opt` を生成物へそのままコピーしていた。この設計では、コピーした後に上の規則で足す。dev 以外のサービスは `_build_scaled_services` の別の分岐で作るので、呼ばない（決定 4）
+- `_build_scaled_services` の変更の前と後: これまでは、dev サービスに書かれた `security_opt` を生成物へそのままコピーしていた。この設計では、dev サービスのコピーへ上の規則で 1 回足してから、各 dev のインスタンスへ複製する（初めはインスタンスごとに `_build_dev_instance` で足し、警告がインスタンスの数だけ出ていた。PR #540 のレビューの r3-1 で直した）。dev 以外のサービスは `_build_scaled_services` の別の分岐で作るので、呼ばない（決定 4）
 
 ### 異常系の処理
 
