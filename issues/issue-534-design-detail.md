@@ -25,11 +25,11 @@ tests/volume/
 | `lib/devbase/volume/compose.py` | 変更 | dev のインスタンスへ、プロジェクトが書いていない種類の `security_opt` を足す | 標準ライブラリ・`devbase.log` | モジュール | `USERNS_SECURITY_OPT`（新設の定数）、`_security_opt_kinds`・`_add_userns_security_opt`（新設）、`_build_dev_instance`（変更） |
 | `docs/plugin-dev/compose-yml-guidelines.md` | 変更 | 末尾に節を 1 つ足し、devbase が足す 2 つ、プロジェクトが書いた種類には足さない規則、追加の断り方をプラグインの作者へ伝える | — | — | 「7. チェックリスト」の後ろへ節を 1 つ足す |
 | `CHANGELOG.md` | 変更 | 利用者へ、制限が外れること・効く時点・追加の断り方を伝える | — | — | `[Unreleased]` の行 |
-| `tests/volume/test_compose_security_opt.py` | 新設 | 受け入れ条件 1〜9 を、生成物の中身で確かめる | `devbase.volume.compose`・`tests/volume/conftest.py` | モジュール | テスト関数 |
+| `tests/volume/test_compose_security_opt.py` | 新設 | 受け入れ条件 1〜9・14 を、生成物の中身で確かめる | `devbase.volume.compose`・`tests/volume/conftest.py` | モジュール | テスト関数 |
 
 ## security_opt の足し方（`lib/devbase/volume/compose.py`）
 
-満たす決定: 決定 1・2・3・4、受け入れ条件 1〜9
+満たす決定: 決定 1・2・3・4、受け入れ条件 1〜9・14
 
 ### 関数の仕様
 
@@ -105,9 +105,9 @@ tests/volume/
 
 ## テスト（`tests/volume/test_compose_security_opt.py`）
 
-満たす決定: 決定 1〜4、受け入れ条件 1〜9
+満たす決定: 決定 1〜4、受け入れ条件 1〜9・14
 
 - 書き方は `tests/volume/test_compose_host_gateway.py` に合わせる。`tmp_path` へ `chdir` し、`tests/volume/conftest.py` の `write_compose` と `load_scaled` で生成物を読む。dev と `db` の 2 つのサービスで組む
-- 設計文書の「テスト設計」の 1〜9 の行を 1 つずつテスト関数にする。8 は `caplog` で警告を見る
+- 設計文書の「テスト設計」の 1〜9 と 14 の行をテスト関数にする。8 と 14 は `caplog` で警告を見る
 - 受け入れ条件 10（`devbase scale` が、動いている dev のインスタンスを作り直さないこと）は、`devbase scale` が `--no-recreate` を渡すことを確かめる既存のテスト（`tests/commands/test_container_scale_order.py`）で確かめられている。新しく足さない。`devbase up` は毎回作り直すので、この条件の対象ではない（設計文書の決定 5）
 - 実の docker に触らない（`docker compose config` は実装の確かめで手で打つ）

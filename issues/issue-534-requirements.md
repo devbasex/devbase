@@ -25,6 +25,7 @@
 | dev サービス | `compose.yml` の開発用のサービス（既定の名前は `dev`。`DEV_SERVICE_NAME` で変えられる） |
 | dev のインスタンス | 生成物の中で、dev サービスをコンテナの数だけ複製した `dev-1`〜`dev-N`。dev コンテナは、この dev のインスタンスから起動する |
 | 種類 | `security_opt` の各項目の、`=` か `:` より前の語（`seccomp`・`apparmor`・`no-new-privileges` など） |
+| `extends` | `compose.yml` で、別のサービスの定義（継承元）を引き継ぐ指定 |
 
 - devbase は生成物だけを `-f` で渡して `docker compose` を打つ（`lib/devbase/volume/compose.py` の `generate_scaled_compose`）
 - dev のインスタンスは、dev サービスをコピーしたものに、devbase が `init: true`・ボリューム・環境変数・`host.docker.internal:host-gateway` を足したものである。プロジェクトが同じものを自分で書いていれば、その指定を残して足さない（`init` は `setdefault`、`extra_hosts` は同じ名前があれば足さない）
@@ -38,15 +39,18 @@
 
 | | これまで | この変更の後 |
 | --- | --- | --- |
-| `security_opt` の無い dev サービス | dev のインスタンスにも無い。Docker の既定の seccomp と AppArmor で動く | dev のインスタンスに `seccomp=unconfined` と `apparmor=unconfined` が入る |
-| dev サービスが `seccomp` か `apparmor` の種類を自分で書いた | そのままコピーする | 書いた種類はそのまま残し、devbase はその種類を足さない。書いていない種類だけを足す |
-| dev サービスがほかの種類（`no-new-privileges` など）だけを書いた | そのままコピーする | そのまま残し、後ろに 2 つを足す |
+| `security_opt` の無い dev サービス（`extends` が無い） | dev のインスタンスにも無い。Docker の既定の seccomp と AppArmor で動く | dev のインスタンスに `seccomp=unconfined` と `apparmor=unconfined` が入る |
+| dev サービスが `seccomp` か `apparmor` の種類を自分で書いた（`extends` が無い） | そのままコピーする | 書いた種類はそのまま残し、devbase はその種類を足さない。書いていない種類だけを足す |
+| dev サービスがほかの種類（`no-new-privileges` など）だけを書いた（`extends` が無い） | そのままコピーする | そのまま残し、後ろに 2 つを足す |
+| dev サービスに `extends` がある | そのままコピーする | devbase は何も足さない。dev サービスに直接書かれていない種類（`seccomp`・`apparmor`）があれば、警告を 1 行出す。理由は下の段落にある |
 | dev 以外のサービス | 触らない | 触らない |
 | devbase の追加を断り、Docker の既定の制限のままにしたいプロジェクト | 何もしなくてよい | dev サービスの `compose.yml` に Docker の既定の値（`seccomp=builtin`・`apparmor=docker-default`）を書く |
 
+この変更の後も `extends` のある dev サービスに足さないのは、継承元で掛けた seccomp・AppArmor の制限を外さないためである。生成物には `extends` が残り、Compose は継承元の項目の後ろへ dev サービスの項目を並べる。同じ種類は後の値が効くので、devbase が足すと継承元の値が無効になる。この変更の後の devbase は、継承元に何が書かれているかを確かめない。そのため、継承元に `security_opt` が無くても足さないようにする。必要な値はプラグインの作者が dev サービスの `security_opt` に直接書く（設計書の決定 2）。
+
 ## 今の利用者への影響と互換
 
-- 動いている dev コンテナは、`devbase up` で作り直すまで今のまま動く。作り直すと、ホストの `kernel.apparmor_restrict_unprivileged_userns` が 0（#533 の `devbase init` か `devbase userns apply` で済む）なら、サンドボックスが使えるようになる
+- 動いている dev コンテナは、`devbase up` で作り直すまで今のまま動く。作り直すと、ホストの `kernel.apparmor_restrict_unprivileged_userns` が 0（#533 の `devbase init` か `devbase userns apply` で済む）なら、サンドボックスが使えるようになる。ただし、dev サービスに `extends` があるプロジェクトには devbase が足さない
 - `devbase up` は動いているコンテナを作り直して作業を止め得る。作り直す時期は利用者が決める。開発チームや AI が利用者の環境で打つときは、利用者の承認を取る（プロジェクトの規則 P3）
 - 作り直す前に `devbase scale` でコンテナを足すと、足したコンテナだけがサンドボックスを使える。同じプロジェクトに、使えるコンテナと使えないコンテナが並ぶ
 - `compose.yml` に既に 2 つを書いたプロジェクトは、dev のインスタンスがこれまでと同じになる
@@ -58,14 +62,14 @@
 
 ## 目的
 
-- この変更により、どのプロジェクトの dev コンテナでも、プラグインが何も書かなくても、user namespace を作る道具（codex のサンドボックスなど）が動くようにする
+- この変更により、どのプロジェクトの dev コンテナでも、プラグインが何も書かなくても、user namespace を作る道具（codex のサンドボックスなど）が動くようにする。例外は dev サービスに `extends` があるプロジェクトである。この変更の後も、そのプロジェクトには devbase が何も足さず、必要な指定はプラグインの作者が dev サービスに直接書く
 - この変更の後も、プラグインが自分で書いた `security_opt` を devbase が上書きしないようにする。devbase の追加を断りたいプロジェクトは、`compose.yml` だけで断れるようにする
 - dev 以外のサービスの制限は、この変更の後も変えない
 
 ## 対象範囲
 
 含む:
-- 生成物の dev のインスタンスへ `seccomp=unconfined` と `apparmor=unconfined` を足すこと
+- 生成物の dev のインスタンスへ `seccomp=unconfined` と `apparmor=unconfined` を足すこと（dev サービスに `extends` がある場合は足さない）
 - dev サービスが `security_opt` を自分で書いた場合の扱い（同じ値・別の値・ほかの種類・リストでない形）
 - 追加の断り方を、プラグインの作者向けの文書（`docs/plugin-dev/compose-yml-guidelines.md`）に書くこと
 - 利用者に見える変更として `CHANGELOG.md` に書くこと（実装の Pull Request）
@@ -89,11 +93,11 @@
 
 ## 受け入れ条件
 
-- [ ] 1. 前提: dev サービスに `security_opt` が無い。操作: 生成物を作る。結果: 生成物の各 dev のインスタンス（`dev-1`〜`dev-N`）の `security_opt` が `["seccomp=unconfined", "apparmor=unconfined"]` である
+- [ ] 1. 前提: dev サービスに `extends` と `security_opt` が無い。操作: 生成物を作る。結果: 生成物の各 dev のインスタンス（`dev-1`〜`dev-N`）の `security_opt` が `["seccomp=unconfined", "apparmor=unconfined"]` である
 - [ ] 2. 前提: dev 以外のサービスに `security_opt` が無い・ある。結果: 生成物のそのサービスの `security_opt` は、無ければ無く、あれば `compose.yml` と同じである
 - [ ] 3. 前提: dev サービスの `security_opt` が `["seccomp=unconfined", "apparmor=unconfined"]`。結果: 生成物の dev のインスタンスの `security_opt` は同じ 2 つだけで、同じ値が重ならず、`docker compose -f .docker-compose.scale.yml config` が通る
-- [ ] 4. 前提: dev サービスの `security_opt` が `["no-new-privileges:true"]`。結果: 生成物は `["no-new-privileges:true", "seccomp=unconfined", "apparmor=unconfined"]` の順である
-- [ ] 5. 前提: dev サービスが `security_opt` に `seccomp` の種類だけを別の値で書いている（例 `["seccomp=/path/profile.json"]`）。結果: 生成物は `["seccomp=/path/profile.json", "apparmor=unconfined"]` で、`seccomp=unconfined` を足さない。`apparmor` の種類だけを書いたときも同じく、`seccomp=unconfined` だけを足す
+- [ ] 4. 前提: dev サービスに `extends` が無く、`security_opt` が `["no-new-privileges:true"]`。結果: 生成物は `["no-new-privileges:true", "seccomp=unconfined", "apparmor=unconfined"]` の順である
+- [ ] 5. 前提: dev サービスに `extends` が無く、`security_opt` に `seccomp` の種類だけを別の値で書いている（例 `["seccomp=/path/profile.json"]`）。結果: 生成物は `["seccomp=/path/profile.json", "apparmor=unconfined"]` で、`seccomp=unconfined` を足さない。`apparmor` の種類だけを書いたときも同じく、`seccomp=unconfined` だけを足す
 - [ ] 6. 前提: dev サービスが `security_opt` を `:` の区切りで書いている（例 `["seccomp:unconfined"]`）。結果: `seccomp` の種類を書いたものとして扱い、`seccomp=unconfined` を足さない
 - [ ] 7. 前提: dev サービスの `security_opt` が `["seccomp=builtin", "apparmor=docker-default"]`。結果: 生成物は同じ 2 つだけで、devbase は何も足さない
 - [ ] 8. 前提: dev サービスの `security_opt` がリストでない（文字列など）。結果: 生成物の `security_opt` は `compose.yml` の値のままで、devbase は何も足さない。警告を 1 行出し、生成はエラーで止まらずに終わる
@@ -101,7 +105,8 @@
 - [ ] 10. `devbase scale` はこれまでどおり `up -d --no-recreate` で、動いている dev のインスタンスを作り直さない（退行しない）
 - [ ] 11. `docs/plugin-dev/compose-yml-guidelines.md` に、devbase が足す 2 つ、プロジェクトが書いた種類を残すこと、追加の断り方（受け入れ条件 7 の値）が書かれている
 - [ ] 12. テストの全体（`env -u DEVBASE_ROOT uv run --locked pytest tests/ -q`）が通る
-- [ ] 13. 前提: `security_opt` を書いていないプロジェクトの dev コンテナを、`devbase up` で作り直した。操作: コンテナの中で `unshare -Ur true` と `codex sandbox -- true`。結果: どちらも終了コード 0（ホストの `kernel.apparmor_restrict_unprivileged_userns` が 0 の Linux の端末）
+- [ ] 13. 前提: dev サービスに `extends` と `security_opt` を書いていないプロジェクトの dev コンテナを、`devbase up` で作り直した。操作: コンテナの中で `unshare -Ur true` と `codex sandbox -- true`。結果: どちらも終了コード 0（ホストの `kernel.apparmor_restrict_unprivileged_userns` が 0 の Linux の端末）
+- [ ] 14. 前提: dev サービスに `extends` があり、`security_opt` が次のどれかである: 無い、`seccomp` か `apparmor` の片方の種類だけを書いたリスト、ほかの種類だけを書いたリスト。操作: 生成物を作る。結果: 生成物の各 dev のインスタンスの `security_opt` は、無ければ無く、あれば `compose.yml` と同じで、devbase は何も足さない。警告を 1 行出す。`seccomp` と `apparmor` の両方の種類を直接書いた場合も何も足さず、この警告は出さない
 
 ## 非機能の条件
 
@@ -118,13 +123,13 @@ seccomp と AppArmor の制限が無くなると、dev コンテナの中の道�
 | --- | --- |
 | 公開インタフェース | 変わらない（コマンド・引数・設定のキーは増えない） |
 | データ | 無し |
-| 既存の振る舞い | 生成物の dev のインスタンスで、seccomp と AppArmor の制限が外れる。`devbase up` で作り直したときから効く |
+| 既存の振る舞い | 生成物の dev のインスタンスで、seccomp と AppArmor の制限が外れる（dev サービスに `extends` がある場合は、これまでと変わらない）。`devbase up` で作り直したときから効く |
 
 ## 検証手段
 
 | 項目 | 手段 |
 | --- | --- |
-| テスト | `env -u DEVBASE_ROOT uv run --locked pytest tests/ -q`（受け入れ条件 1〜10） |
+| テスト | `env -u DEVBASE_ROOT uv run --locked pytest tests/ -q`（受け入れ条件 1〜10・14） |
 | 静的解析・型検査 | `uvx ruff check --select=E9,F63,F7,F82 lib`、`python3 .github/scripts/proper_term_check.py` |
 | 手動確認（実装の確かめ） | 受け入れ条件 3 の `docker compose config` を、一時のディレクトリに作った生成物で打つ（`devbase up` は打たない） |
 | 手動確認（マージの後） | 受け入れ条件 13 を、利用者の承認（P3）を得て `devbase up` で作り直した dev コンテナで確かめる |
@@ -140,8 +145,8 @@ seccomp と AppArmor の制限が無くなると、dev コンテナの中の道�
 
 | 区分 | 内容 |
 | --- | --- |
-| 常に行う | dev のインスタンスへ、プロジェクトが書いていない種類だけを足す |
-| 行わない | dev 以外のサービスへ足す。プロジェクトが書いた値を消す・書き換える。確かめのために `devbase up` を打つ（P3） |
+| 常に行う | `extends` の無い dev サービスでは、dev のインスタンスへ、プロジェクトが書いていない種類だけを足す |
+| 行わない | dev 以外のサービスへ足す。`extends` のある dev サービスへ足す。プロジェクトが書いた値を消す・書き換える。確かめのために `devbase up` を打つ（P3） |
 
 ## 起票者の推定
 

@@ -132,7 +132,7 @@ flowchart TD
 | 6 | dev に `seccomp:unconfined` を書く | `=` だけで種類を読む |
 | 7 | dev に `seccomp=builtin`・`apparmor=docker-default` を書く | 既定の値を見落として足す |
 | 8 | dev の `security_opt` を文字列にして生成し、値と警告を見る | 例外で生成が止まる・値を書き換える |
-| 決定 2（`extends`） | `extends` の 3 つの書き方で生成し、値が足されないことと警告を見る。両方の種類を直接書いた場合は警告が出ないことを見る | `extends` を見ずに足す・常に警告する |
+| 14・決定 2（`extends`） | `extends` の 3 つの書き方で生成し、値が足されないことと警告を見る。両方の種類を直接書いた場合は警告が出ないことを見る | `extends` を見ずに足す・常に警告する |
 | 9 | `docker_home` と `remote=True` を渡して生成する | リモートの経路で足さない |
 | 10 | 既存の `cmd_scale` のテストが `--no-recreate` を渡すことを確かめる（変えない） | `--no-recreate` を外す |
 | 3（Compose の検証） | 実装の確かめで、一時のディレクトリの生成物へ `docker compose config` を打つ（テストには入れない。テストが実の docker に触らないため） | — |
