@@ -79,7 +79,7 @@ cd devbase
 
 **ホストの userns の制限について:** Ubuntu 23.10 以降のホストでは、dev コンテナの中の bubblewrap（codex のサンドボックスなど）が
 user namespace を作れません。`init` は最後に、変えるキー・置くファイル・緩むこと・戻し方を出してから
-`/etc/sysctl.d/60-devbase-userns.conf` を置き、その場で 0 にします。sudo のパスワードが要る端末では端末で尋ねます。
+`/etc/sysctl.d/60-devbase-userns.conf` を置き、その場で 0 にします。sudo のパスワードが要る端末では、端末でパスワードを尋ねます。root やパスワード無しの sudo の端末（CI や、パスワード無しの sudo を使う個人の開発機を含む）では、説明を出すだけで尋ねずに変えます。
 ホスト全体の制限が外れ、AppArmor のプロファイルを持たないすべての特権の無いプロセスが user namespace を作れるようになります。
 
 - 変えたくなければ `DEVBASE_SKIP_USERNS=1 ./bin/devbase init` で飛ばします

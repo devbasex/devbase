@@ -9,8 +9,9 @@
   ホストでは `kernel.apparmor_restrict_unprivileged_userns = 1` が、dev コンテナの中の bubblewrap（codex のサンドボックスなど）の
   user namespace の作成を止めていました。`init` は最後に、変えるキー・置くファイル・緩むこと・戻し方を出してから
   `/etc/sysctl.d/60-devbase-userns.conf` を置き、その場で 0 にします。権限は root・パスワード無しの sudo・端末で尋ねる sudo の順に
-  選び、得られなければ打つコマンドを出してインストールを続けます。**ホスト全体の制限が外れます。** 飛ばすには
-  `DEVBASE_SKIP_USERNS=1` を付けて `init` を打ちます。確かめる・戻すコマンドとして `devbase userns status` / `apply` / `revert` を
+  選び、得られなければ打つコマンドを出してインストールを続けます。root とパスワード無しの sudo の端末（CI や、パスワード無しの
+  sudo を使う個人の開発機を含む）では、説明を出すだけで尋ねずに外します。**ホスト全体の制限が外れます。** 飛ばすには
+  `DEVBASE_SKIP_USERNS=1` を付けて `install.sh` か `init` を打ちます。確かめる・戻すコマンドとして `devbase userns status` / `apply` / `revert` を
   足しました。macOS など VM の中でコンテナが動く端末では、VM の値を読んで変え方の案内だけを出します。ホストの設定だけでは
   codex のサンドボックスは動きません（Docker の既定の seccomp も止めます。#534）。
 
