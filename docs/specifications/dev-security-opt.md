@@ -197,7 +197,7 @@ dev のインスタンスだけで、dev 以外のサービスは変えない。
 | 項目 | 内容 | 外れたときの影響と避け方 | 結果 |
 | --- | --- | --- | --- |
 | 作り直した dev コンテナでの動作（受け入れ条件 13） | `extends` と `security_opt` を書いていないプロジェクトの dev コンテナを `devbase up` で作り直し、ホストの制限が 0 の Linux の端末で、コンテナの中の `unshare -Ur true` と `codex sandbox -- true` が終了コード 0 になること。リリースの後、利用者が `devbase up` を承認したときに確かめる | 生成物の中身まではテストで縛っている。動かなければ、足した 2 つ以外に要る制限がある | 満たした（2026-11-29。4 つのプロジェクトを作り直し、7 つの dev コンテナで両方 0） |
-| macOS の Docker Desktop での `apparmor=unconfined` | AppArmor の無いカーネル（Docker Desktop の VM など）で、`apparmor=unconfined` がコンテナの作成を止めないこと。AppArmor が有効な Linux の端末でだけ確かめた。リリースの後、macOS の端末で確かめる | 止める端末では、`security_opt` を書いていないプロジェクトの `devbase up` が dev コンテナを作れずに失敗する。プラグインの作者が `apparmor=docker-default` を書けば、devbase は `apparmor=unconfined` を足さない | 未確認 |
+| macOS の Docker Desktop での `apparmor=unconfined` | AppArmor の無いカーネル（Docker Desktop の VM など）で、`apparmor=unconfined` がコンテナの作成を止めないこと。AppArmor が有効な Linux の端末でだけ確かめた。リリースの後、macOS の端末で確かめる | 止める端末では、`security_opt` を書いていないプロジェクトの `devbase up` が dev コンテナを作れずに失敗する。プラグインの作者が `apparmor=docker-default` を書けば、devbase は `apparmor=unconfined` を足さない | 止めない（2026-11-29、#545。Docker Desktop・Engine 29.4.3・Compose v5.1.4 の端末で、生成物と同じ 2 つを持つ一時のプロジェクトを `docker compose run` で作れ、中の `unshare -Ur true` と `codex sandbox -- true` が 0。実の `devbase up` での確かめと、Colima・OrbStack は未確認） |
 | 古い Compose の `seccomp=builtin` | Compose が `builtin` を特別な名前として扱い始めた版。Compose v5.6.1 とソースの今の版だけを確かめた | 追加を断る書き方を使ったプラグインが、古い Compose で止まり得る | 外れた: Compose v2.32 以前は dev コンテナを作れない（上の「追加を断る書き方」）。v2.33 以降は受け付ける |
 
 ## テスト観点
@@ -229,8 +229,10 @@ dev のインスタンスだけで、dev 以外のサービスは変えない。
 
 - 一時のディレクトリに作った生成物へ `docker compose -f .docker-compose.scale.yml config` を打ち、dev サービスに 2 つを
   書いた構成でも検証が通ること（受け入れ条件 3。テストは実の docker に触らないため手で打つ）
-- **未確認**: 受け入れ条件 13（作り直した dev コンテナで `unshare -Ur true` と `codex sandbox -- true` が通ること）は、
-  リリース後テストで確かめる（上の「未確認のまま残ること」）
+- 受け入れ条件 13（作り直した dev コンテナで `unshare -Ur true` と `codex sandbox -- true` が通ること）は、
+  リリース後テストで Linux の端末で確かめた（上の「未確認のまま残ること」）
+- macOS の Docker Desktop で `apparmor=unconfined` がコンテナの作成を止めないことは、一時のプロジェクトで確かめた。
+  **未確認**: 実の `devbase up` での確かめと、Colima・OrbStack（#545）
 
 ## 関連リンク
 

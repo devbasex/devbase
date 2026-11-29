@@ -308,13 +308,13 @@ devbase は sudo のパスワードを読まない（`sudo -v` が tty から読
 
 ### 未確認のまま残ること
 
-次の項目は、確定の時点で確かめていない。macOS 系の項目は、devbase の配布の後に、macOS の端末（Docker Desktop・Colima・OrbStack）で `devbase userns status` を打って確かめ、結果を課題（<https://github.com/devbasex/devbase/issues/533>）に記録する。
+次の項目は、確定の時点で確かめていない。macOS 系の項目は、devbase の配布の後に、macOS の端末（Docker Desktop・Colima・OrbStack）で `devbase userns status` を打って確かめ、結果を課題（<https://github.com/devbasex/devbase/issues/533>・<https://github.com/devbasex/devbase/issues/545>）に記録する。結果が出たものは「結果」の列に書く。
 
 | 項目 | 内容 | 外れたときの影響 | 結果 |
 | --- | --- | --- | --- |
-| Docker Desktop（macOS）の VM の値 | VM のカーネルに `kernel.apparmor_restrict_unprivileged_userns` があるか・値は何か。LinuxKit のカーネルは AppArmor を持たないと推すが、一次情報は見つからなかった。macOS の端末で `devbase userns status` を打って分かる | 1 なら、コンテナの中の bubblewrap が止まる。`apply` は案内を出すだけで、VM の中で利用者が変える | 未確認 |
-| Colima・OrbStack の VM の値と永続の置き場 | Ubuntu の VM のときは 1 のことがある。Lima の containerd の起動のスクリプトが自分で外すという記述（containerd/nerdctl#2847）も確かめていない。案内は Colima だけを名指し、ほかは「VM の中で同じファイルを置く」と書いている | 案内のコマンドが VM の作りに合わない | 未確認 |
-| `docker info` の `SecurityOptions` とキーの有無の対応 | `apparmor` が無ければキーも無い、と推している。Docker Desktop で、イメージのある端末と無い端末の出力を比べて分かる | イメージの無い端末で「制限は効かない」と出るが、実は効いている | 未確認 |
+| Docker Desktop（macOS）の VM の値 | VM のカーネルに `kernel.apparmor_restrict_unprivileged_userns` があるか・値は何か。LinuxKit のカーネルは AppArmor を持たないと推すが、一次情報は見つからなかった。macOS の端末で `devbase userns status` を打って分かる | 1 なら、コンテナの中の bubblewrap が止まる。`apply` は案内を出すだけで、VM の中で利用者が変える | キーが無い（2026-11-29、#545。Docker Desktop・VM のカーネル 6.12.76-linuxkit。`status` は 3 行とも想定どおりで、`apply`・`revert` は sudo を呼ばず終了コード 0） |
+| Colima・OrbStack の VM の値と永続の置き場 | Ubuntu の VM のときは 1 のことがある。Lima の containerd の起動のスクリプトが自分で外すという記述（containerd/nerdctl#2847）も確かめていない。案内は Colima だけを名指し、ほかは「VM の中で同じファイルを置く」と書いている | 案内のコマンドが VM の作りに合わない | 未確認（#545 で確かめた端末に無かった） |
+| `docker info` の `SecurityOptions` とキーの有無の対応 | `apparmor` が無ければキーも無い、と推している。Docker Desktop で、イメージのある端末と無い端末の出力を比べて分かる | イメージの無い端末で「制限は効かない」と出るが、実は効いている | Docker Desktop では対応した（2026-11-29、#545。`SecurityOptions` に `apparmor` が無く、イメージから読んだキーも無い。イメージを消した端末での確かめはしていない） |
 | 実のホストへ書く経路（`apply` と `revert`） | テストは fixture で実のパスへ書く経路を通らない。キーのある Linux の端末で `devbase userns apply` / `revert` を打つ確かめ（root で書く・`sysctl -w` で戻す）の記録は残っていない。読むだけの `devbase userns status` は、ホスト 0・目印ありのファイル・コンテナが動くカーネル 0 を出すことを確かめた | 書き込みか戻しのコマンドが実の環境で失敗する | 未確認 |
 | リモートの docker context の接続先 | 確かめない（対象外）。`status` は接続先の値を出すが、`apply` は変えない | — | 対象外 |
 
@@ -366,8 +366,9 @@ devbase は sudo のパスワードを読まない（`sudo -v` が tty から読
 手動の確認:
 
 - **未確認**: キーのある Linux の端末で `devbase userns apply` / `revert` を打ち、実のファイルと値が変わり戻ること（上の「未確認のまま残ること」）
-- **未確認**: macOS（Docker Desktop）・Colima・OrbStack で `install.sh` を打ち直し、tty で sudo を尋ねる前に説明が出ること・ホストを変えないこと・
-  `devbase userns status` が出すコンテナが動くカーネルの値・VM の値が 1 のときの案内（配布の後に macOS の端末で確かめる。上の「未確認のまま残ること」）
+- macOS の Docker Desktop で `devbase userns status` / `apply` / `revert` がホストを変えず、sudo を呼ばず、コンテナが動くカーネルの値を
+  「キーが無い」と出すことを確かめた（#545）
+- **未確認**: macOS で `install.sh` を打ち直す経路（`devbase init`）、Colima・OrbStack での値、VM の値が 1 のときの案内（上の「未確認のまま残ること」）
 
 ## 関連リンク
 
