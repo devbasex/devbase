@@ -31,7 +31,7 @@ user namespace を作る道具が dev コンテナの中で動く。
 ## 背景
 
 ホストの userns の制限（`kernel.apparmor_restrict_unprivileged_userns`）を 0 にしても
-（[#533](https://github.com/devbasex/devbase/issues/533)。`devbase userns`）、Docker の既定の seccomp と AppArmor が、
+（[ホストの userns の制限](host-userns.md)。`devbase userns`）、Docker の既定の seccomp と AppArmor が、
 コンテナの中で user namespace を作る操作を止める。seccomp だけを外すと `unshare -Ur true` は通るが、
 user namespace の中の `mount` を AppArmor が止めるので、bubblewrap には両方を外すことが要る。
 これまでは、サンドボックスを使いたいプラグインがそれぞれ `compose.yml` に `security_opt` を書く必要があり、
@@ -65,7 +65,7 @@ user namespace の中の `mount` を AppArmor が止めるので、bubblewrap �
 
 含まない:
 
-- ホストの sysctl の変更（[#533](https://github.com/devbasex/devbase/issues/533) の `devbase userns`）
+- ホストの sysctl の変更（[ホストの userns の制限](host-userns.md) の `devbase userns`）
 - 絞った seccomp のプロファイル
 - `systempaths=unconfined`・`label=disable`・`privileged` など、ほかの制限を外すこと
 - 利用者が自分の端末だけで追加を止める設定。追加を断るかはプラグインの作者が決める
@@ -187,7 +187,7 @@ dev のインスタンスだけで、dev 以外のサービスは変えない。
 - `devbase scale` は `up -d --no-recreate` で動いているコンテナを作り直さず、足したインスタンスだけが新しい設定で立つ。
   同じプロジェクトに、user namespace を作れるインスタンスと作れないインスタンスが並ぶことがある
 - コンテナの中で user namespace を作るには、ホストの `kernel.apparmor_restrict_unprivileged_userns` が 0 であること
-  （キーの無いカーネルでは要らない）も要る。`devbase userns status` で確かめ、`devbase userns apply` で変える
+  （キーの無いカーネルでは要らない）も要る。`devbase userns status` で確かめ、`devbase userns apply` で変える（[ホストの userns の制限](host-userns.md)）
 - `compose.yml` に既に 2 つを書いたプロジェクトは、生成物の dev のインスタンスがこれまでと同じになる
 
 ### 未確認のまま残ること
@@ -235,6 +235,7 @@ dev のインスタンスだけで、dev 以外のサービスは変えない。
 ## 関連リンク
 
 - [compose.yml ガイドラインの「8. dev サービスの security_opt」](../plugin-dev/compose-yml-guidelines.md#8-dev-サービスの-security_opt)（プラグインの作者向けの書き方）
+- [ホストの userns の制限](host-userns.md)（ホストの sysctl の側）
 - [付随サービス群の後からの起動・停止（Compose の profiles）](compose-profiles.md)（生成物の作り方）
 - [開発サービス名の読み方](dev-service-name.md)（dev サービスの名前）
 - [トラブルシューティング](../user/troubleshooting.md)（codex のサンドボックスが動かないとき）
