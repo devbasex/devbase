@@ -279,3 +279,14 @@ devbase up / scale がコンテナを起動して待ち、その後にホスト�
 | プラグインリポジトリ | — | 直下に registry.yml を持つ Git リポジトリ。収めたプラグインは 0 件でもよい。devbase plugin repo add で登録する | — | — | `docs/specifications/plugin-creation-flow.md` |
 | 作成フロー | — | リポジトリ・プラグイン・プロジェクトを足す一連の操作。権限の確認からマージ、手元への取り込み、登録までを含む | — | — | `docs/specifications/plugin-creation-flow.md` |
 | 作成の計画 | — | 作成フローが書き込みの前に確定する、作るもの・ファイル・マージ先の組 | — | — | `docs/specifications/plugin-creation-flow.md` |
+
+## ホストの userns の制限（`host-userns`）
+
+devbase init と devbase userns が扱う、ホストとコンテナが動くカーネルの user namespace の制限（docs/specifications/host-userns.md）
+
+| 語 | 識別子 | 意味 | 廃止した語 | 廃止した識別子 | 正本 |
+| --- | --- | --- | --- | --- | --- |
+| userns の制限 | — | kernel.apparmor_restrict_unprivileged_userns が 1 で、AppArmor のプロファイルを持たない特権の無いプロセスが user namespace を作れない状態 | — | — | `docs/specifications/host-userns.md` |
+| devbase の sysctl の設定ファイル | — | devbase が置く /etc/sysctl.d/60-devbase-userns.conf。1 行目の目印のコメント（# devbase: で始まる）で devbase が置いたものと見分ける | — | — | `docs/specifications/host-userns.md` |
+| 設定ファイルの上の値 | — | sysctl.d の読む順（ファイル名の辞書順で最後のものが勝つ）で、起動のときにキーへ入る値 | — | — | `docs/specifications/host-userns.md` |
+| コンテナが動くカーネル | — | dockerd が動くカーネル。Linux の native の dockerd ではホストと同じで、macOS や docker context の接続先では別である | — | — | `docs/specifications/host-userns.md` |
