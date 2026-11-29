@@ -394,7 +394,10 @@ services:
       - apparmor=docker-default
 ```
 
-確かめた版は Docker 29.9.2・Compose v5.6.1 です。これより古い Compose で `seccomp=builtin` を受け付けるかは確かめていません。
+**この書き方は Compose v2.33 以降が要ります。** Compose v2.32 以前は `seccomp=builtin` を seccomp のプロファイルのファイルのパスとして読み、
+`opening seccomp profile (builtin) failed` で dev コンテナを作れません（`docker compose config` は通るので、検証では気づけません）。
+Compose v2.32.4 で失敗し、v2.33.1・v5.6.1 で受け付けることを、Docker 29.9.2 で確かめました。利用者の端末の Compose が古いおそれがあるときは、
+追加を断る書き方を使わないでください。
 
 ### 8.3 効く時点
 
