@@ -31,10 +31,10 @@ userns の制限・devbase の sysctl の設定ファイル・設定ファイル
 
 ## 背景
 
-利用者はホストごとに手で sysctl を入れていた。手順はどこにも書かれておらず、端末を変えるたびに同じ調査をやり直していた（#533）。
+利用者はホストごとに手で sysctl を入れていた。手順はどこにも書かれておらず、端末を変えるたびに同じ調査をやり直していた（ホストの userns の制限を自動で外す課題 <https://github.com/devbasex/devbase/issues/533>）。
 
 ホストの設定だけでは codex のサンドボックスは動かない。0 にした後も Docker の既定の seccomp と AppArmor がコンテナの中の
-`unshare` と `mount` を止める。こちらは [dev のインスタンスの security_opt](dev-security-opt.md)（#534）が扱う。
+`unshare` と `mount` を止める。こちらは [dev のインスタンスの security_opt](dev-security-opt.md) が扱う。
 
 設計で決めたことと理由:
 
@@ -101,12 +101,14 @@ flowchart LR
 
 ### コマンドと終了コード
 
-| コマンド | 変えるもの | 終了コード |
+| コマンド（終了コード） | 変えるもの | その終了コードになる場合 |
 | --- | --- | --- |
-| `devbase userns status` | 無し | 0 |
-| `devbase userns apply` | 制限があり権限が得られれば、devbase のファイルと今の値 | 0: 制限が無い・外した・変えないと決めた（キーが無い・コンテナの中・既に 0）。1: 権限が得られない・sudo の認証が通らない・パスワードの入力を中断した・同じパスに目印の無いファイルがある・書き込みが失敗した・`sysctl -p` が失敗した・値が 0 にならない |
-| `devbase userns revert` | devbase のファイルと、このキーの今の値 | 0: 消した・ファイルが無い。1: 目印が無い・権限が得られない・消せない・消した後に値を戻せない |
-| `devbase userns`（サブコマンド無し） | 無し | 2（使い方を出す） |
+| `devbase userns status`（0） | 無し | 常に |
+| `devbase userns apply`（0） | 無し、または devbase のファイルと今の値 | 制限が無い・外した・変えないと決めた（キーが無い・コンテナの中・既に 0） |
+| `devbase userns apply`（1） | 無し（書いた後に失敗したら置く前の状態へ戻す） | 権限が得られない・sudo の認証が通らない・パスワードの入力を中断した・同じパスに目印の無いファイルがある・書き込みが失敗した・`sysctl -p` が失敗した・値が 0 にならない |
+| `devbase userns revert`（0） | 無し、または devbase のファイルと、このキーの今の値 | 消した・ファイルが無い |
+| `devbase userns revert`（1） | 無し、または devbase のファイル（消した後に値を戻せないとき） | 目印が無い・権限が得られない・sudo の認証が通らない・パスワードの入力を中断した・消せない・消した後に値を戻せない |
+| `devbase userns`（2） | 無し | サブコマンドが無い（使い方を出す） |
 
 `devbase init` は、`apply` の結果に依らず、`apply` を足す前と同じ規則で終了コードを決める。
 
@@ -220,7 +222,8 @@ flowchart TD
 1. ファイルが無ければ、何もせずに終了コード 0 で返す（権限を選ばない）
 2. 1 行目が `# devbase:` で始まらなければ、消さずに理由を出して終了コード 1 で返す（権限を選ばない）
 3. 消した後の設定ファイルの上の値（devbase のファイルを無いものとして読んだ値）を求め、権限を `apply` と同じ順に選ぶ。
-   どれも無ければ打つコマンド（`sudo rm -f <ファイル>` と `sudo sysctl -w <キー>=<消した後の設定ファイルの上の値>`）を出して終了コード 1
+   どれも無いとき、または端末で尋ねた `sudo -v` が通らない・Ctrl-C で中断されたときは、何も消さずに打つコマンド
+   （`sudo rm -f <ファイル>` と `sudo sysctl -w <キー>=<消した後の設定ファイルの上の値>`）を出して終了コード 1
 4. `rm -f <ファイル>` を打つ
 5. 消した後の設定ファイルの上の値があれば、`sysctl -w kernel.apparmor_restrict_unprivileged_userns=<その値>` を打つ。
    値が無い・ホストにキーが無いときは打たず、今の値を変えない（再起動の後はカーネルの既定になると出す）。
@@ -289,6 +292,8 @@ AppArmor はこの制限を、特権の無いプロセスからカーネルの�
 説明の「緩むこと」で出す。
 
 root とパスワード無しの sudo の端末（CI の runner など）では、説明を出すだけで尋ねずに外す。止めるには `DEVBASE_SKIP_USERNS` を使う。
+この扱いは利用者のローカル環境（ホストのカーネルの設定）を書き換えるので、NDF の共通原則 C6 に当たる判断として設計の承認
+（<https://github.com/devbasex/devbase/pull/536>）で人が見て承認した。
 devbase は sudo のパスワードを読まない（`sudo -v` が tty から読む）。
 
 ## 運用
@@ -303,7 +308,7 @@ devbase は sudo のパスワードを読まない（`sudo -v` が tty から読
 
 ### 未確認のまま残ること
 
-次の項目は、確定の時点で確かめていない。macOS 系の項目は、#533 のリリース後テストで確かめる。
+次の項目は、確定の時点で確かめていない。macOS 系の項目は、devbase の配布の後に、macOS の端末（Docker Desktop・Colima・OrbStack）で `devbase userns status` を打って確かめ、結果を課題（<https://github.com/devbasex/devbase/issues/533>）に記録する。
 
 | 項目 | 内容 | 外れたときの影響 | 結果 |
 | --- | --- | --- | --- |
@@ -362,7 +367,7 @@ devbase は sudo のパスワードを読まない（`sudo -v` が tty から読
 
 - **未確認**: キーのある Linux の端末で `devbase userns apply` / `revert` を打ち、実のファイルと値が変わり戻ること（上の「未確認のまま残ること」）
 - **未確認**: macOS（Docker Desktop）・Colima・OrbStack で `install.sh` を打ち直し、tty で sudo を尋ねる前に説明が出ること・ホストを変えないこと・
-  `devbase userns status` が出すコンテナが動くカーネルの値・VM の値が 1 のときの案内（#533 のリリース後テスト）
+  `devbase userns status` が出すコンテナが動くカーネルの値・VM の値が 1 のときの案内（配布の後に macOS の端末で確かめる。上の「未確認のまま残ること」）
 
 ## 関連リンク
 
@@ -372,4 +377,4 @@ devbase は sudo のパスワードを読まない（`sudo -v` が tty から読
 - 一次情報: sysctl.d(5)（<https://man7.org/linux/man-pages/man5/sysctl.d.5.html>）、Ubuntu 24.04 の `/usr/lib/sysctl.d/10-apparmor.conf` の注記、
   Codex のサンドボックスの手引き（<https://learn.chatgpt.com/docs/sandboxing.md>）、Ubuntu の AppArmor の userns の制限の解説
   （<https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007>）
-- 課題: devbasex/devbase#533、実装 PR: devbasex/devbase#538
+- 課題: ホストの userns の制限を自動で外す（<https://github.com/devbasex/devbase/issues/533>）、設計 PR: <https://github.com/devbasex/devbase/pull/536>、実装 PR: <https://github.com/devbasex/devbase/pull/538>
