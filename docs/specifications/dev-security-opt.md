@@ -158,7 +158,9 @@ services:
 ```
 
 `seccomp` の `builtin` と `unconfined` は、Docker CLI と Compose がファイルでなく特別な名前として扱う値である。
-確かめた版は Docker 29.9.2・Compose v5.6.1 である。
+ただし Compose が `builtin` を特別な名前として扱うのは v2.33 以降で、v2.32 以前は `builtin` をプロファイルのファイルのパスとして読み、
+dev コンテナを作れない（`opening seccomp profile (builtin) failed`。`docker compose config` は通る）。Docker 29.9.2 で、Compose v2.12.2〜v2.32.4 が失敗し、
+v2.33.1・v2.34.0・v2.35.1・v2.39.4・v5.6.1 が受け付けることを確かめた（#534 のリリース後テスト）。`unconfined` はどの版でも受け付ける。
 
 `extends` を使う dev サービスで user namespace が要り、2 つの制限を外してよいときは、dev サービスの `security_opt` に
 `seccomp=unconfined` と `apparmor=unconfined` を直接書く。直接書いた値は継承元の同じ種類の値より後ろに並び、
@@ -190,13 +192,13 @@ dev のインスタンスだけで、dev 以外のサービスは変えない。
 
 ### 未確認のまま残ること
 
-次の 3 つは、確定の時点で確かめていない。
+次の項目は、確定の時点で確かめていなかった。結果が出たものは「結果」の列に書く。
 
-| 項目 | 内容 | 外れたときの影響と避け方 |
-| --- | --- | --- |
-| 作り直した dev コンテナでの動作（受け入れ条件 13） | `extends` と `security_opt` を書いていないプロジェクトの dev コンテナを `devbase up` で作り直し、ホストの制限が 0 の Linux の端末で、コンテナの中の `unshare -Ur true` と `codex sandbox -- true` が終了コード 0 になること。リリースの後、利用者が `devbase up` を承認したときに確かめる | 生成物の中身まではテストで縛っている。動かなければ、足した 2 つ以外に要る制限がある |
-| macOS の Docker Desktop での `apparmor=unconfined` | AppArmor の無いカーネル（Docker Desktop の VM など）で、`apparmor=unconfined` がコンテナの作成を止めないこと。AppArmor が有効な Linux の端末でだけ確かめた。リリースの後、macOS の端末で確かめる | 止める端末では、`security_opt` を書いていないプロジェクトの `devbase up` が dev コンテナを作れずに失敗する。プラグインの作者が `apparmor=docker-default` を書けば、devbase は `apparmor=unconfined` を足さない |
-| 古い Compose の `seccomp=builtin` | Compose が `builtin` を特別な名前として扱い始めた版。Compose v5.6.1 とソースの今の版だけを確かめた | 追加を断る書き方を使ったプラグインが、古い Compose で止まり得る |
+| 項目 | 内容 | 外れたときの影響と避け方 | 結果 |
+| --- | --- | --- | --- |
+| 作り直した dev コンテナでの動作（受け入れ条件 13） | `extends` と `security_opt` を書いていないプロジェクトの dev コンテナを `devbase up` で作り直し、ホストの制限が 0 の Linux の端末で、コンテナの中の `unshare -Ur true` と `codex sandbox -- true` が終了コード 0 になること。リリースの後、利用者が `devbase up` を承認したときに確かめる | 生成物の中身まではテストで縛っている。動かなければ、足した 2 つ以外に要る制限がある | 満たした（2026-11-29。4 つのプロジェクトを作り直し、7 つの dev コンテナで両方 0） |
+| macOS の Docker Desktop での `apparmor=unconfined` | AppArmor の無いカーネル（Docker Desktop の VM など）で、`apparmor=unconfined` がコンテナの作成を止めないこと。AppArmor が有効な Linux の端末でだけ確かめた。リリースの後、macOS の端末で確かめる | 止める端末では、`security_opt` を書いていないプロジェクトの `devbase up` が dev コンテナを作れずに失敗する。プラグインの作者が `apparmor=docker-default` を書けば、devbase は `apparmor=unconfined` を足さない | 未確認 |
+| 古い Compose の `seccomp=builtin` | Compose が `builtin` を特別な名前として扱い始めた版。Compose v5.6.1 とソースの今の版だけを確かめた | 追加を断る書き方を使ったプラグインが、古い Compose で止まり得る | 外れた: Compose v2.32 以前は dev コンテナを作れない（上の「追加を断る書き方」）。v2.33 以降は受け付ける |
 
 ## テスト観点
 
