@@ -132,8 +132,8 @@ flowchart LR
 - **同じファイルを触る別の変更**: `containers/base/tmux.conf` を触る開いた Pull Request は無い（2026-11-30 に `gh pr list` で確かめた）
 - **`XAUTHORITY` と `WINDOWID`**: X に関わるが、`DISPLAY` が無ければ X につながないので残す。外す変数を増やすと、決定 2 の
   「既定の残りを保つ」が崩れる
-- **`WAYLAND_DISPLAY`**: tmux 3.7 以降の既定に入る。VS Code Dev Containers が Wayland を転送するのは WSL から開いたときだけで
-  （[PRD1](#主要な製品)）、claude は Wayland では `wl-copy` を探すだけで直接つながない（課題の本文の観察）。この課題では扱わず、
+- **`WAYLAND_DISPLAY`**: tmux 3.7 以降の既定に入る。VS Code Dev Containers が Wayland を転送するのは WSL から開いたときだけである
+  （[PRD1](#主要な製品)）。claude は Wayland では `wl-copy` を探すだけで、直接つながない（課題の本文の観察）。この課題では扱わず、
   base の tmux が 3.7 以上になったときに同じ形の事象が出るかを確かめる（「未確認のまま残ること」）
 
 ## 用語

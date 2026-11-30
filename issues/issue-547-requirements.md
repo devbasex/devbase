@@ -13,13 +13,13 @@ devbase のコンテナを VS Code の Dev Containers で開き、その端末�
 
 ## 種類
 
-不具合（tmux の既定設定（[tmux の既定設定](../docs/user/container-operations.md#tmuxターミナルの既定設定)）は「tmux の中でも
-OSC 52 でコピーが手元のクリップボードに届く」ことを約束しており、その約束が破れている）
+不具合（[tmux の既定設定](../docs/user/container-operations.md#tmuxターミナルの既定設定)は、tmux の中のコピーが OSC 52 で
+手元のクリップボードに届くと約束している。その約束が破れている）
 
 ## 今の姿
 
-base イメージは `/etc/tmux.conf`（実体は `containers/base/tmux.conf`）を配り、tmux の中のコピーは OSC 52 で手元の
-クリップボードへ届けると決めている（[確定仕様](../docs/specifications/kiro-auth-persistence-and-tmux-copy.md)）。
+base イメージは tmux の既定設定 `/etc/tmux.conf`（実体は `containers/base/tmux.conf`）を配る。tmux の中のコピーは
+OSC 52 で手元のクリップボードへ届けると決めている（[確定仕様](../docs/specifications/kiro-auth-persistence-and-tmux-copy.md)）。
 `DISPLAY` の扱いは何も決めておらず、tmux の既定のままである。
 
 根本原因は、tmux の中のプロセスが、つなぎ直しの前の窓の X の中継を指す `DISPLAY` を受け継ぐことである。
