@@ -151,9 +151,18 @@ flowchart LR
 - **働く範囲**: base イメージと、それから派生したイメージで作ったコンテナの tmux。base を建て直し、コンテナを作り直した後に効く。
   `/etc/tmux.conf` はイメージを建てるときに焼き込まれる（`containers/base/Dockerfile` の `COPY`）。作り直したコンテナでは
   tmux サーバーが新しく起動して 2 行を読むので、`source-file` は要らない
-- **稼働中のコンテナ**: `/etc/tmux.conf` は古いままで、2 行は入っていない。このため `tmux source-file /etc/tmux.conf` を
-  打っても何も変わらない。作り直す前に固まりを避けるには、`~/.tmux.conf` に同じ 2 行を書いて `tmux source-file ~/.tmux.conf`
-  を打つか、claude を起動する前に `unset DISPLAY` する。どちらの場合も、既にあるペインのシェルの `DISPLAY` は残る
+- **稼働中のコンテナ**: 作り直すまでは 2 行が効かないので、利用者が自分で避ける必要がある。`/etc/tmux.conf` は古いままで
+  2 行が入っておらず、`tmux source-file /etc/tmux.conf` を打っても何も変わらない。作り直す前に固まりを避ける手順は次のどちらかである
+  - claude を起動する前に、そのシェルで `unset DISPLAY` する
+  - `~/.tmux.conf` に同じ 2 行を書いて `tmux source-file ~/.tmux.conf` を打ち、既にあるセッションごとに
+    `tmux set-environment -t <セッション> -u DISPLAY` を打つ。2 行が消すのは全体の環境の `DISPLAY` だけで、既にあるセッションの
+    環境には、セッションを作ったとき（か最後に attach したとき）の `DISPLAY` が残る。読み直しで `update-environment` から `DISPLAY`
+    が外れるので、その値は attach し直しても新しくならない。この手順を省くと、既にあるセッションで新しく作ったウィンドウやペインに
+    古い `DISPLAY` が渡り、claude がコピーで固まる（実測。`DISPLAY=:0` の端末で作ったセッションで 2 行を読み直した後の
+    `new-window` に `DISPLAY=:0` が入り、`set-environment -t -u DISPLAY` の後は入らなかった）。代わりに、2 行を読み直した後に
+    作ったセッションだけで claude を起動してもよい
+
+  どちらの手順でも、既にあるペインのシェルの `DISPLAY` は残る。そのシェルで claude を起動するときは `unset DISPLAY` する
 - **プロジェクトごとに違うもの**: 無い。全プロジェクトで同じ既定で、利用者ごとの違いは `~/.tmux.conf` で受ける
 - **当たるモード**: 該当しない（開発環境のイメージの既定を変えるだけで、開発の進め方の種類によって振る舞いが変わらない）
 - **壊れうる箇所**: tmux の中で `DISPLAY` を見て GUI を開くプログラムは、既定では開かなくなる。`gcloud auth login` は既に
