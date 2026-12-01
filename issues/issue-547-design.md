@@ -108,9 +108,14 @@ flowchart LR
 - 採らなかった案: `DISPLAY` を除いた並びを書き下す（`set -g update-environment "KRB5CCNAME …"`。並びが書いたときの tmux の版に
   固まり、base の tmux が上がって既定に足された変数（3.7 以降の `WAYLAND_DISPLAY` など）を黙って落とす）
 - 採らなかった案: 番号を指さずに値で消す（tmux に配列から値で消す書き方は無い。`%if` の書式でも配列の要素を値で探せない）
-- **代償**: 将来の tmux が先頭を `DISPLAY` 以外にすると、別の変数を置き換えて落とす。この場合は受け入れ条件 3 のテストが落ちるので、
-  CI と base を建てた後の確認で気づける。このテストは、設定を読まない tmux の既定の [0] が `DISPLAY` であることも確かめるからである。
-  実効値を「既定の先頭を置き換えた並び」と比べるだけでは、先頭が何であっても通るので、この確かめが要る。
+- **代償**: 将来の tmux が先頭を `DISPLAY` 以外にすると、別の変数（たとえば `KRB5CCNAME`）を置き換えて黙って落とす。
+  これに気づくため、先頭が `DISPLAY` であることを 2 か所で確かめる。tmux の版は CI のランナーと base で別々に上がるので、
+  片方だけでは足りない
+  - CI のランナーの tmux: 受け入れ条件 3 のテストが、設定を読まない tmux の既定の [0] が `DISPLAY` であることを確かめる。
+    実効値を「既定の先頭を置き換えた並び」と比べるだけでは、先頭が何であっても通るので、この確かめが要る
+  - base の tmux: base のイメージを建てるとき（`containers/base/Dockerfile`）に、設定を読まない tmux の
+    `update-environment` の [0] を確かめ、`DISPLAY` でなければビルドを止める。ランナーの tmux の先頭が `DISPLAY` のままでも、
+    base の tmux が上がって先頭が変わればイメージが建たないので、誰にも気づかれずに変数が落ちることは無い
   利用者が `~/.tmux.conf` で `set -g update-environment "…"`（`-a` を付けない書き方）で並び全体を書き替えた場合は、
   `/etc/tmux.conf` を読み直すとその [0] が置き換わる。並び全体を書き替える利用者は `~/.tmux.conf` も読み直す必要があり、
   これは既定の値を上書きする設定に共通の振る舞いである
@@ -190,6 +195,7 @@ flowchart LR
 | --- | --- | --- |
 | `containers/base/tmux.conf` | 末尾に、`DISPLAY` を引き継がない理由（#547）のコメントと 2 行（`set -g 'update-environment[0]' DEVBASE_NO_DISPLAY`・`set-environment -gu DISPLAY`）を足す。コメントに、先頭が `DISPLAY` であることを前提にしていることと、[0] を消さずに置き換える理由（利用者が `set -ga` で足した変数を読み直しで消さないため）と、戻し方を書く | 1・2 |
 | `tests/containers/test_tmux_conf.py` | テスト設計の受け入れ条件 1・3・5 の行のテストを足す。tmux の起動は既存の専用ソケットの形に倣う | 1・2・3 |
+| `containers/base/Dockerfile` | `/etc/tmux.conf` を `COPY` した後に、設定を読まない tmux の `update-environment` の [0] が `DISPLAY` であることを確かめる `RUN` を足す。違えばビルドを止める。確かめる形は `env -u TMUX tmux -f /dev/null -L <ビルド用のソケット> start-server \; show -gv 'update-environment[0]'` の出力が `DISPLAY` と一致すること（tmux 3.4 で `DISPLAY` が出ることを確かめた） | 2 |
 | `docs/user/container-operations.md` | 「tmux（ターミナル）の既定設定」の表に `update-environment` と全体の環境の行を足し、「個人設定で上書きする」に戻し方の 1 行と、既にあるペインは古いままになる注意を書く | 3 |
 | `CHANGELOG.md` | `[Unreleased]` に、tmux の中へ `DISPLAY` を引き継がなくなったことと、戻し方を書く | 1・3 |
 
@@ -199,7 +205,7 @@ flowchart LR
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #547 | 実装する | — | `containers/base/tmux.conf`、`tests/containers/test_tmux_conf.py`、`docs/user/container-operations.md`、`CHANGELOG.md` |
+| #547 | 実装する | — | `containers/base/tmux.conf`、`containers/base/Dockerfile`、`tests/containers/test_tmux_conf.py`、`docs/user/container-operations.md`、`CHANGELOG.md` |
 
 ## 未確認のまま残ること
 
