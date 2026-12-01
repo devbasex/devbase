@@ -21,13 +21,13 @@ flowchart LR
   P -- "コピー" --> X0
 ```
 
-tmux の中のプロセスの環境は、tmux の 2 つの環境から作られる（[STD1](#標準仕様)）。
+ペインのプロセスの環境は、tmux の全体の環境とセッション環境の 2 つを合わせて作られる（[STD1](#標準仕様)）。
 
 | 環境 | いつ作られるか | `DISPLAY` が入る経路 | 窓を再接続した後 |
 | --- | --- | --- | --- |
 | 全体の環境 | tmux サーバーの起動のとき、起動した端末の環境をコピーする | 起動した端末の `DISPLAY` | 起動したときの値のまま |
 | セッション環境 | セッションを作るとき・attach し直すとき、`update-environment` に挙げた変数を端末からコピーする | `update-environment` の既定の先頭が `DISPLAY`（[STD2](#標準仕様)） | attach し直すと新しい端末の値になる |
-| ペインのプロセスの環境 | ペインを作るとき、上の 2 つを合わせる（セッション環境が勝つ） | 上の 2 つ | ペインを作ったときの値のまま。そのシェルから起動した claude も同じ |
+| ペインのプロセスの環境 | ペインを作るとき、上の 2 つを合わせる（両方にある変数はセッション環境の値が優先される） | 上の 2 つ | ペインを作ったときの値のまま。そのシェルから起動した claude も同じ |
 
 `update-environment` が attach のたびにセッション環境を新しくしても、既にあるペインのシェルの `DISPLAY` は古いままである。
 tmux の中で起動した claude や、claude を無人で動かす仕組み（relay）は、どの経路でも、窓を再接続する前の X0 を指す `DISPLAY` を受け継ぎ得る。今の
@@ -80,11 +80,10 @@ flowchart LR
 - 採らなかった案: シェルの設定（`~/.bashrc` から読む devbase のファイル）で、tmux の中なら `unset DISPLAY` する。対話のシェルを
   通らない起動（relay が `tmux new-session '<コマンド>'` で直に起動する claude など）には効かない。tmux の環境に `DISPLAY` が
   残るので、`run-shell` などの経路にも残る
-- 採らなかった案: `update-environment` だけから外す（全体の環境はサーバーの起動のときの値を持ち続け、セッション環境に `DISPLAY` が
-  無いペインへはそれが渡る。実測で、外すのを `update-environment` だけにすると、`DISPLAY=:0` の端末で立てたサーバーのペインに
-  `DISPLAY=:0` が残った）
-- 採らなかった案: 全体の環境からだけ消す（`update-environment` がセッションを作った端末の `DISPLAY` をセッション環境へ写し、
-  ペインに渡る。再接続の後は古くなる）
+- 採らなかった案: `update-environment` だけから外す。全体の環境は、サーバーを起動したときの `DISPLAY` を持ち続ける。セッション環境に
+  `DISPLAY` が無いので、ペインには全体の環境の値が渡る。実測でも、`DISPLAY=:0` の端末で立てたサーバーのペインに `DISPLAY=:0` が残った
+- 採らなかった案: 全体の環境からだけ消す。`update-environment` が、セッションを作った端末の `DISPLAY` をセッション環境へコピーし、
+  その値がペインに渡る。窓を再接続すると、その値は古くなる。実測でも、`DISPLAY=:1` の端末で作ったセッションのペインに `DISPLAY=:1` が入った
 - **代償**: tmux の中で X の転送を使う GUI のプログラムが、既定では表示できなくなる。base に X のクライアントは無く、gcloud などは
   `DISPLAY` の無い経路を案内しているので、既定の使い方で失うものは無いと見る。使いたい利用者は決定 3 の 1 行で戻せる
 - 作り方: 標準に倣う
@@ -156,7 +155,7 @@ flowchart LR
 | --- | --- | --- |
 | 1. ペインに `DISPLAY` が入らない | `DISPLAY=:0` の端末で `containers/base/tmux.conf` を読ませてサーバーを起動し、`DISPLAY=:0` と `DISPLAY=:1` の端末から作ったセッション・ウィンドウ・分けたペインのプロセスの環境に `DISPLAY` が無い。全体の環境にも無い | 2 行のどちらか一方を消すと落ちる（`update-environment` の行を消すとセッション環境から、全体の環境の行を消すとサーバーを起動した端末の値が、ペインに渡る） |
 | 3. ほかの変数はこれまでどおりコピーされる | 実効の `update-environment` が、そのテストを走らせる tmux の既定（設定を読まない tmux の値）から `DISPLAY` だけを除いた並びと一致する。`SSH_AUTH_SOCK` を持つ端末から attach し直すと、セッション環境の `SSH_AUTH_SOCK` が新しい値になる | 並びを書き下す形にして版の既定と違えると落ちる。先頭以外を消すと落ちる |
-| 3. 読み直しで壊れない | 同じ設定を `source-file` でもう一度読ませても、実効の `update-environment` が変わらない | 読み直すたびに要素が減る書き方にすると落ちる |
+| 3. 読み直しで壊れない（決定 2 の前提。読み直すたびに要素が減ると、条件 3 の変数が消える） | 同じ設定を `source-file` でもう一度読ませても、実効の `update-environment` が変わらない | 読み直すたびに要素が減る書き方にすると落ちる |
 | 4. ほかの既定値は変わらない | 既存の `tests/containers/test_tmux_conf.py` のテスト（`mouse`・`set-clipboard`・入れ子のコピー・キーの割り当てなど）がそのまま通る | 既存のテストが縛っている |
 | 5. 個人設定で戻せる | 利用者の設定に `set -ga update-environment DISPLAY` を足すと、`DISPLAY=:1` の端末から作ったセッションのペインに `DISPLAY=:1` が入る。利用者向けの文書に同じ 1 行がある | `/etc/tmux.conf` 側で後から読む設定を潰す形（フックなど）にすると落ちる |
 | 2. 窓を再接続した後も claude のコピーが固まらない | 手動確認（リリース後テスト）。要求仕様書の「検証手段」の手順で確かめる | — |
@@ -186,7 +185,7 @@ flowchart LR
 | --- | --- |
 | claude が `DISPLAY` の無いときに OSC 52 でコピーすること | 要求の前提 1。手元の VS Code での実際のコピーはリリース後テスト（受け入れ条件 2）で確かめる |
 | base の tmux（3.6a）での実効値 | この設計の実測は tmux 3.4 で行った。3.6a の既定の並び（STD2）でも先頭は `DISPLAY` だが、実効値は実装で base を建て直してから確かめる（手元に base のイメージが無い） |
-| tmux 3.7 以降で `WAYLAND_DISPLAY` が同じ形の事象を起こすか | base の tmux が 3.7 以上になったときに確かめる。今の base の tmux（3.6a）の既定には入っていない（STD2・STD3） |
+| `WAYLAND_DISPLAY` が同じ形の事象を起こすか | 全体の環境はサーバーを起動した端末の環境をすべてコピーするので、端末に `WAYLAND_DISPLAY` があればペインに渡る（Dev Containers が渡すのは WSL から開いたときだけ。PRD1）。tmux 3.7 以降は `update-environment` からも入る。この課題では扱わず、WSL から開いた利用者か base の tmux が 3.7 以上になったときに確かめる。今の base の tmux（3.6a）の既定には入っていない（STD2・STD3） |
 
 ## 外部の調査
 
@@ -200,7 +199,7 @@ flowchart LR
 
 | # | 標準・仕様 | 何を定めているか | 設計への反映 | 出典 |
 | --- | --- | --- | --- | --- |
-| STD1 | tmux(1) の「GLOBAL AND SESSION ENVIRONMENT」 | サーバーの起動のときに環境を全体の環境へコピーする。ウィンドウを作るときに全体の環境とセッション環境を合わせ、両方にある変数はセッション環境が勝つ。`update-environment` はセッションを作るとき・attach し直すときにセッション環境を端末から更新する | 2 つの環境の両方から外す（決定 1） | https://github.com/tmux/tmux/blob/master/tmux.1 （2026-11-30） |
+| STD1 | tmux(1) の「GLOBAL AND SESSION ENVIRONMENT」 | サーバーの起動のときに環境を全体の環境へコピーする。ウィンドウを作るときに全体の環境とセッション環境を合わせ、両方にある変数はセッション環境の値が優先される。`update-environment` はセッションを作るとき・attach し直すときにセッション環境を端末から更新する | 2 つの環境の両方から外す（決定 1） | https://github.com/tmux/tmux/blob/master/tmux.1 （2026-11-30） |
 | STD2 | tmux の `update-environment` の既定（`options-table.c`） | 3.4: `DISPLAY KRB5CCNAME SSH_ASKPASS SSH_AUTH_SOCK SSH_AGENT_PID SSH_CONNECTION WINDOWID XAUTHORITY`。3.6・3.6a: 3.4 に `MSYSTEM` を足す。3.7・3.8: さらに `WAYLAND_DISPLAY`・`XDG_CURRENT_DESKTOP`・`XDG_SESSION_DESKTOP`・`XDG_SESSION_TYPE` を足す。どの版も先頭は `DISPLAY`。挙げた変数が端末の環境に無いと、tmux はその変数をセッション環境で消した扱いにする | 先頭の 1 つだけを消す（決定 2）。並びを書き下さない | `gh api "repos/tmux/tmux/contents/options-table.c?ref=<版>"`（3.4・3.6・3.6a・3.7・3.8、2026-11-30）、tmux(1) の `update-environment` |
 
 | STD3 | Ubuntu の tmux のパッケージ | ubuntu 26.04（resolute）の tmux は 3.6a-2（更新で 3.6a-2ubuntu0.2）。24.04（noble）は 3.4 | base の tmux の版と、CI との版の違い（決定 2 のテストの組み方） | https://launchpad.net/ubuntu/+source/tmux （2026-12-01） |
