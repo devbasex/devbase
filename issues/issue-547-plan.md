@@ -60,6 +60,7 @@
 | リスク | 対処 |
 | --- | --- |
 | CI の tmux（Ubuntu のランナーのパッケージ）と base の tmux（ubuntu:26.04）で `update-environment` の既定が違う | テストは期待値を書き下さず、走らせた tmux の既定（設定を読まない tmux の値）の先頭を `DEVBASE_NO_DISPLAY` に置き換えた並びと比べる（設計書の決定 2） |
+| 将来の tmux で既定の先頭が `DISPLAY` でなくなり、別の変数（たとえば `KRB5CCNAME`）を置き換えて黙って落とす | 受け入れ条件 3 のテストで、設定を読まない tmux の既定の [0] が `DISPLAY` であることも確かめる。先頭が `DISPLAY` でない版ではこのテストが落ちるので、CI と base を建てた後の確認で気づける（設計書の決定 2 の代償） |
 | base の tmux での実効値を CI では確かめられない | 実装の担当は base を建て直してから、建てた base の中で `tmux -f /etc/tmux.conf` の実効値を確かめる（`devbase up` は打たない。AGENTS.md の落とし穴）。建てられなければ「判断が要る」で返す |
 
 ## 切り戻し手順

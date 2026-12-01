@@ -108,8 +108,9 @@ flowchart LR
 - 採らなかった案: `DISPLAY` を除いた並びを書き下す（`set -g update-environment "KRB5CCNAME …"`。並びが書いたときの tmux の版に
   固まり、base の tmux が上がって既定に足された変数（3.7 以降の `WAYLAND_DISPLAY` など）を黙って落とす）
 - 採らなかった案: 番号を指さずに値で消す（tmux に配列から値で消す書き方は無い。`%if` の書式でも配列の要素を値で探せない）
-- **代償**: 将来の tmux が先頭を `DISPLAY` 以外にすると、別の変数を置き換えて落とす。テスト（受け入れ条件 3 の行）が「実効値 =
-  その tmux の既定の先頭を `DEVBASE_NO_DISPLAY` に置き換えた並び」で縛るので、CI と base を建てた後の確認で気づける。
+- **代償**: 将来の tmux が先頭を `DISPLAY` 以外にすると、別の変数を置き換えて落とす。この場合は受け入れ条件 3 のテストが落ちるので、
+  CI と base を建てた後の確認で気づける。このテストは、設定を読まない tmux の既定の [0] が `DISPLAY` であることも確かめるからである。
+  実効値を「既定の先頭を置き換えた並び」と比べるだけでは、先頭が何であっても通るので、この確かめが要る。
   利用者が `~/.tmux.conf` で `set -g update-environment "…"`（`-a` を付けない書き方）で並び全体を書き替えた場合は、
   `/etc/tmux.conf` を読み直すとその [0] が置き換わる。並び全体を書き替える利用者は `~/.tmux.conf` も読み直す必要があり、
   これは既定の値を上書きする設定に共通の振る舞いである
@@ -174,7 +175,7 @@ flowchart LR
 | 受け入れ条件・不変条件 | どの振る舞いで縛るか | どう壊したら落ちるべきか |
 | --- | --- | --- |
 | 1. ペインに `DISPLAY` が入らない | `DISPLAY=:0` の端末で `containers/base/tmux.conf` を読ませてサーバーを起動し、`DISPLAY=:0` と `DISPLAY=:1` の端末から作ったセッション・ウィンドウ・分けたペインのプロセスの環境に `DISPLAY` が無い。全体の環境にも無い | 2 行のどちらか一方を消すと落ちる（`update-environment` の行を消すとセッション環境から、全体の環境の行を消すとサーバーを起動した端末の値が、ペインに渡る） |
-| 3. ほかの変数はこれまでどおりコピーされる | 実効の `update-environment` が、そのテストを走らせる tmux の既定（設定を読まない tmux の値）の先頭を `DEVBASE_NO_DISPLAY` に置き換えた並びと一致する。`SSH_AUTH_SOCK` を持つ端末から attach し直すと、セッション環境の `SSH_AUTH_SOCK` が新しい値になる | 並びを書き下す形にして版の既定と違えると落ちる。先頭以外を置き換えると落ちる |
+| 3. ほかの変数はこれまでどおりコピーされる | そのテストを走らせる tmux の既定（設定を読まない tmux の値）の [0] が `DISPLAY` である。実効の `update-environment` が、その既定の先頭を `DEVBASE_NO_DISPLAY` に置き換えた並びと一致する。`SSH_AUTH_SOCK` を持つ端末から attach し直すと、セッション環境の `SSH_AUTH_SOCK` が新しい値になる | 並びを書き下す形にして版の既定と違えると落ちる。先頭以外を置き換えると落ちる。tmux の既定の先頭が `DISPLAY` でなくなると落ちる |
 | 3. 読み直しで壊れない（決定 2 の前提。読み直すたびに要素が減ると、条件 3 の変数が消える） | 同じ設定を `source-file` でもう一度読ませても、実効の `update-environment` が変わらない | 読み直すたびに要素が減る書き方にすると落ちる |
 | 3. 読み直しで利用者が足した変数が消えない（決定 2） | `containers/base/tmux.conf` を読ませてサーバーを起動し、利用者の設定 `set -ga update-environment " VSCODE_IPC_HOOK_CLI"` を読ませた後に、`containers/base/tmux.conf` を `source-file` で読み直す。実効の `update-environment` に `VSCODE_IPC_HOOK_CLI` が残り、`VSCODE_IPC_HOOK_CLI` を持つ端末から作ったセッションの環境にその値が入る | 1 行目を `set -gu 'update-environment[0]'`（[0] を空ける書き方）にすると落ちる |
 | 4. ほかの既定値は変わらない | 既存の `tests/containers/test_tmux_conf.py` のテスト（`mouse`・`set-clipboard`・入れ子のコピー・キーの割り当てなど）がそのまま通る | 既存のテストが縛っている |
