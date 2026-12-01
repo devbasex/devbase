@@ -71,7 +71,8 @@ VS Code の窓を再接続した後でも、tmux の中の claude で文字を�
 
 1. devbase のコンテナを VS Code Dev Containers で開き、その端末で tmux を起動する（`DISPLAY=:0` の端末から tmux サーバーが立つ）
 2. VS Code の窓で Reload Window を行う（新しい端末の `DISPLAY` は `:1` になり、X0 の古い中継は応答しなくなる）
-3. tmux に attach し、tmux の中で claude を起動する（既にあるペインでも、新しいペインでもよい）
+3. tmux に attach し、Reload Window の前からあるペインで claude を起動する（attach の後に作った新しいペインは `DISPLAY=:1` を
+   受け継ぐので再現しない。新しいペインで再現するには、再接続の後に attach していないセッションで作る）
 4. claude の全画面の UI で文字を選んで Ctrl+C を押す → claude が固まる
 
 再現は窓の再接続に依る。再接続していない窓では X0 の中継が応答するため起きない。
@@ -126,7 +127,7 @@ VS Code の窓を再接続した後でも、tmux の中の claude で文字を�
 - [ ] 1. `DISPLAY=:0` を持つ端末から base の tmux の既定設定で tmux サーバーを起動し、`DISPLAY=:0` と `DISPLAY=:1` を持つ
   端末からセッション・ウィンドウ・ペインを作ったとき、作ったペインのプロセスの環境に `DISPLAY` が入らない
 - [ ] 2. 直した base イメージで作り直したコンテナを VS Code Dev Containers で開き、窓を再接続する前に tmux を起動しておく。
-  窓を再接続して X0 の中継が応答しなくなった後に、tmux に attach して claude を起動し、文字を選んでコピーすると、claude は
+  窓を再接続して X0 の中継が応答しなくなった後に、tmux に attach し、再接続の前からあるペインで claude を起動して、文字を選んでコピーすると、claude は
   固まらず、手元のクリップボードに届く
 - [ ] 3. tmux の既定の `update-environment` のうち `DISPLAY` 以外の変数（`SSH_AUTH_SOCK` など）は、これまでどおり attach の
   たびにセッション環境へコピーされる
@@ -167,7 +168,7 @@ VS Code の窓を再接続した後でも、tmux の中の claude で文字を�
 | --- | --- |
 | テスト | `env -u DEVBASE_ROOT uv run --locked pytest tests/ -q` |
 | 静的解析・型検査 | `uvx ruff check --select=E9,F63,F7,F82 lib`・`python3 .github/scripts/proper_term_check.py` |
-| 手動確認 | 受け入れ条件 2。リリース後に、建て直した base のコンテナを VS Code Dev Containers で開き、tmux を起動 → Reload Window → tmux に attach して claude を起動 → 文字を選んで Ctrl+C を押し、固まらずに手元に貼れることを見る |
+| 手動確認 | 受け入れ条件 2。リリース後に、建て直した base のコンテナを VS Code Dev Containers で開き、tmux を起動 → Reload Window → tmux に attach し、Reload Window の前からあるペインで claude を起動 → 文字を選んで Ctrl+C を押し、固まらずに手元に貼れることを見る |
 
 ## リリース後の確認の計画
 
