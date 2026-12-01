@@ -130,7 +130,8 @@ flowchart TD
     - 許す指示語は `Host`・`HostName`・`User`・`Port`・`IdentityFile`・`IdentitiesOnly`・`ProxyCommand`・`ProxyJump`・`ServerAliveInterval`・`ServerAliveCountMax`・`StrictHostKeyChecking`・`UserKnownHostsFile` とし、これ以外の指示語を含む config は置かない
     - 許可リストにある `Host` でも、`Host *` と、`*`・`?`・`!` を含むパターンは拒む
     - 許可リストに無い `Match`・`Include`・`LocalCommand`・`PermitLocalCommand` も、同じ規則で拒む
-    - `ProxyCommand` は特定の `Host` に対してだけ効くので許す
+    - `ProxyCommand` は許す。この機能の目的が、`ProxyCommand` で呼ぶスクリプト（`agent-server-proxy` など）を配ることだからである。許す根拠は `Host` を限定することではない。値の作り手は手元の利用者本人に限られ、同じ値が `/usr/local/bin` へ置くスクリプトも運ぶので、`ProxyCommand` を外してもコンテナ内で実行できる内容は減らないことである。`ProxyJump` だけに絞ると、SSM 越しの接続先に繋げなくなる
+    - 許す代わりに、`ProxyCommand` の値は復元の側で行ごとに検査する。`;`・`|`・`&`・`` ` ``・`$(`・`>`・`<` を含む行は拒み、config を置かない（`%h` などの ssh の置換は許す）。偶発の誤りと、config だけを差し替える改ざんを止めるための規則で、スクリプトの本文は検査しない（代償の項のとおり）
   - 手元で実測した例: macOS 向けの指定 `UseKeychain yes` を含む config は、base の ssh で終了コード 255 になり、そのまま `/etc/ssh/ssh_config.d` へ置くとコンテナのすべての ssh（git の ssh を含む）が止まる。存在しない `Include` は終了コード 0 になる（`ssh -G` の確認では弾けない）
 - 採らなかった案: config を丸ごと渡す（`UseKeychain` などの手元だけの指定で、コンテナの ssh が止まる。`Host *` が全接続先へ効く）
 - 採らなかった案: 検査せずに置く（上のとおり、壊れた区画 1 つで全 ssh が止まる）
@@ -200,7 +201,7 @@ flowchart TD
 | 3・4. 共通ボリュームへ書かない | 復元の前後で、`~/.ssh` に見立てたディレクトリの中身と更新時刻が同じ。2 つのグループの値で別々の層へ復元し、互いの `ssh -G` に相手が現れない | 復元が `~/.ssh` へ書くと落ちる |
 | 5. 管理外の同名を上書きしない | 置いたコマンドの一覧に無い同名のコマンドが残り、警告が出る。`/usr/local/bin` 以外の PATH 上にある同名（`sudo` など。組み込みと同名の `true`・`test` も）のときも置かず、警告が出る | 一覧を見ずに上書きする、または PATH 上の同名を見ずに置くと落ちる |
 | 6. 読めない設定は置かない | `UseKeychain` を含む値で何も置かれず、警告し、終了コード 0 | 検査を省くと落ちる |
-| 6b. 危険な指示を置かない | 手で作った値に `Host *` + `ProxyCommand`・`Match exec`・`LocalCommand`・`PermitLocalCommand`・`Include <任意のパス>`・許可リスト外の指示語がそれぞれ入っているとき、何も置かれず、警告し、終了コード 0。許可リストの指示語だけの区画は置かれる | 復元の側の行の検査を外すと落ちる |
+| 6b. 危険な指示を置かない | 手で作った値に `Host *` + `ProxyCommand`・`Match exec`・`LocalCommand`・`PermitLocalCommand`・`Include <任意のパス>`・許可リスト外の指示語・`;` や `$(` を含む `ProxyCommand` がそれぞれ入っているとき、何も置かれず、警告し、終了コード 0。許可リストの指示語だけの区画は置かれる | 復元の側の行の検査を外すと落ちる |
 | 7. 秘密鍵を拒む | 値にまとめる側が `PRIVATE KEY` を持つファイルを拒み、復元の側が同じメンバーを置かない | どちらかの検査を外すと落ちる |
 | 8・9. 環境の値に負けない | 環境に別の `AWS_REGION` を入れて、置いた `ProxyCommand`（環境を表示する偽のスクリプト）が固定の値を見る。固定の値が無い区画で警告が出る | 固定を足さないと落ちる |
 | 10. 道具が無い警告 | 固定を足した後の形（`ProxyCommand env K=V <X>`）で、`PATH` に無い `<X>` に警告が出る。`env` と `K=V` は読み飛ばす。絶対パスは警告しない | 警告を出さないと落ちる |
