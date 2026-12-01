@@ -25,6 +25,15 @@
   codex のサンドボックスは動きません（Docker の既定の seccomp も止めます。#534）。
 
 ### Fixed
+- **VS Code の窓を再接続（Reload Window など）した後に、tmux の中の Claude Code で文字を選んでコピーすると固まる
+  問題を直しました（#547）。** 再接続すると古い X の転送の中継が応答しないまま残り、tmux の中のプロセスはその中継を
+  指す `DISPLAY` を受け継いでいました。Claude Code はコピーのときにその X を待ち続け、強制終了するしかありませんでした。
+  base イメージの tmux の既定（`/etc/tmux.conf`）で、tmux の中へ `DISPLAY` を引き継がないようにしました
+  （`update-environment` の先頭の `DISPLAY` を置き換え、tmux の全体の環境から `DISPLAY` を消します）。Claude Code は
+  tmux 経由（OSC 52）でコピーします。**tmux の中で起動した GUI のプログラムは、既定では画面を手元に表示できなくなります。**
+  tmux の外の端末は変わりません。元に戻すには `~/.tmux.conf` に `set -ga update-environment DISPLAY` と書きます
+  （[コンテナ操作ガイド](docs/user/container-operations.md#tmuxターミナルの既定設定)）。**効かせるには base イメージを
+  建て直し、コンテナを作り直します。** それまでの避け方も同じ文書にあります。
 - **tmux の中でさらに tmux を動かしたとき（入れ子）も、内側の tmux の `Ctrl+C` のコピーが手元の PC のクリップボードに
   届くようにしました（#528）。** base イメージの tmux の既定に `set -s set-clipboard on` を足し、ペインの中のプログラムが
   送る OSC 52 を外側の端末へ中継します。ペインの中から読み取ることはできません。元に戻すには `~/.tmux.conf` に

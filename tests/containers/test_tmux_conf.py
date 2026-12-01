@@ -488,6 +488,31 @@ def test_reloading_keeps_variables_the_user_appended(server, tmp_path):
     assert "VSCODE_IPC_HOOK_CLI=/v" in shown.stdout.splitlines(), shown.stdout
 
 
+@needs_tmux
+def test_user_config_can_bring_display_back(server, tmp_path):
+    """#547 条件 5 (決定 3): ``~/.tmux.conf`` に ``set -ga update-environment DISPLAY`` と書けば、
+    セッションを作った端末の ``DISPLAY`` がペインに入る。利用者向けの文書の戻し方と同じ 1 行。
+    """
+    user_conf = tmp_path / "user.tmux.conf"
+    user_conf.write_text("set -ga update-environment DISPLAY\n")
+    server.start(TMUX_CONF, user_conf, terminal={"DISPLAY": ":0"})
+
+    terminal = {"DISPLAY": ":1"}
+    command, first = server.pane_command()
+    server.run("new-session", "-d", "-s", "work", command, terminal=terminal)
+    command, second = server.pane_command()
+    server.run("new-window", "-t", "work", command, terminal=terminal)
+
+    for out in (first, second):
+        assert _read_env(out).get("DISPLAY") == ":1", f"戻したのにペインに DISPLAY=:1 が無い: {out.name}"
+
+
+def test_user_docs_show_how_to_bring_display_back():
+    """#547 条件 5: 戻し方の 1 行が利用者向けの文書にある。"""
+    docs = Path(__file__).resolve().parents[2] / "docs" / "user" / "container-operations.md"
+    assert "set -ga update-environment DISPLAY" in docs.read_text()
+
+
 def _prefix_keys(config: Path) -> list[str]:
     """``config`` を読ませた tmux の ``list-keys -T prefix`` の行。"""
     socket = Path(tempfile.gettempdir()) / f"dvb69-{uuid.uuid4().hex[:8]}"
