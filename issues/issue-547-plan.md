@@ -12,7 +12,7 @@
 
 | ファイル | 変える中身 |
 | --- | --- |
-| `containers/base/tmux.conf` | 末尾に、`DISPLAY` を引き継がない理由（#547）のコメントと 2 行（`set -gu 'update-environment[0]'`・`set-environment -gu DISPLAY`）を足す。コメントに、先頭が `DISPLAY` であることを前提にしていることと、戻し方を書く |
+| `containers/base/tmux.conf` | 末尾に、`DISPLAY` を引き継がない理由（#547）のコメントと 2 行（`set -g 'update-environment[0]' DEVBASE_NO_DISPLAY`・`set-environment -gu DISPLAY`）を足す。コメントに、先頭が `DISPLAY` であることを前提にしていることと、[0] を消さずに置き換える理由（利用者が `set -ga` で足した変数を読み直しで消さないため）と、戻し方を書く |
 | `tests/containers/test_tmux_conf.py` | テスト設計の受け入れ条件 1・3・5 の行のテストを足す。tmux の起動は既存の専用ソケットの形に倣う |
 | `docs/user/container-operations.md` | 「tmux（ターミナル）の既定設定」の表に `update-environment` と全体の環境の行を足し、「個人設定で上書きする」に戻し方の 1 行と、既にあるペインは古いままになる注意を書く |
 | `CHANGELOG.md` | `[Unreleased]` に、tmux の中へ `DISPLAY` を引き継がなくなったことと、戻し方を書く |
@@ -22,7 +22,7 @@
 ### Task 1: tmux の中へ DISPLAY を引き継がない
 
 - **対象ファイル:** `tests/containers/test_tmux_conf.py`、`containers/base/tmux.conf`
-- **変更内容:** 設計書のテスト設計の受け入れ条件 1・3（ペインに `DISPLAY` が入らない・ほかの変数はこれまでどおりコピーされる・読み直しで壊れない）のテストを先に足し、今の `tmux.conf` で落ちることを確かめる。続けて `tmux.conf` に 2 行とコメントを足して通す（設計書の決定 1・2）
+- **変更内容:** 設計書のテスト設計の受け入れ条件 1・3（ペインに `DISPLAY` が入らない・ほかの変数はこれまでどおりコピーされる・読み直しで壊れない・読み直しで利用者が足した変数が消えない）のテストを先に足し、今の `tmux.conf` で落ちることを確かめる。続けて `tmux.conf` に 2 行とコメントを足して通す（設計書の決定 1・2）
 - **満たす受け入れ条件:** 1・3・4（4 は既存の `test_tmux_conf.py` がそのまま通ることで確かめる）
 - **進め方:** 失敗するテスト（再現のテスト。今は落ちる）→ 2 行を足す最小の実装 → 整理
 
@@ -59,7 +59,7 @@
 
 | リスク | 対処 |
 | --- | --- |
-| CI の tmux（Ubuntu のランナーのパッケージ）と base の tmux（ubuntu:26.04）で `update-environment` の既定が違う | テストは期待値を書き下さず、走らせた tmux の既定（設定を読まない tmux の値）から `DISPLAY` を除いた並びと比べる（設計書の決定 2） |
+| CI の tmux（Ubuntu のランナーのパッケージ）と base の tmux（ubuntu:26.04）で `update-environment` の既定が違う | テストは期待値を書き下さず、走らせた tmux の既定（設定を読まない tmux の値）の先頭を `DEVBASE_NO_DISPLAY` に置き換えた並びと比べる（設計書の決定 2） |
 | base の tmux での実効値を CI では確かめられない | 実装の担当は base を建て直してから、建てた base の中で `tmux -f /etc/tmux.conf` の実効値を確かめる（`devbase up` は打たない。AGENTS.md の落とし穴）。建てられなければ「判断が要る」で返す |
 
 ## 切り戻し手順

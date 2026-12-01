@@ -90,24 +90,40 @@ flowchart LR
 - 比べた候補: STD1 / STD2 / PRD1 / PRD2
 - 根拠: Value 1（MVV バージョン 1）。入った時点で使える環境の tmux の中で、日常のコピーが claude を止めないため
 
-### 決定 2: tmux の版で並びが変わっても既定の残りを保つため、`update-environment` は先頭の 1 つだけを消す
+### 決定 2: tmux の版で並びが変わっても既定の残りを保つため、`update-environment` の先頭の 1 つだけを使わない名前で置き換える
 
 - **質問**: `update-environment` から `DISPLAY` だけを外す書き方をどうするか
-- **選んだ案**: `set -gu 'update-environment[0]'` で先頭（どの版でも `DISPLAY`）だけを消す。tmux の配列のオプションは消しても
-  番号を詰めないので、同じ設定を読み直しても 2 つ目は消えない（実測。下の表）
+- **選んだ案**: `set -g 'update-environment[0]' DEVBASE_NO_DISPLAY` で、先頭（どの版でも `DISPLAY`）だけを、どの端末にも無い
+  変数の名前で置き換える。[0] を埋めたままにするので、利用者が `~/.tmux.conf` で `set -ga update-environment …` と足した変数は
+  [0] に入らず、末尾に付く。この後に `/etc/tmux.conf` を読み直しても、書き換わるのは [0] だけで、利用者が足した変数も既定の
+  2 つ目以降も消えない（実測。下の表）
+- 置き換えた名前は端末の環境に無いので、tmux はセッション環境で消した扱いにする（`show-environment` に `-DEVBASE_NO_DISPLAY` の
+  行が出る。[STD2](#標準仕様)）。その名前の変数はどこにも無いので、ペインのプロセスの環境は変わらない
+- 採らなかった案: `set -gu 'update-environment[0]'` で先頭を消す。tmux の `set -ga` は、配列の空いている一番小さい番号に値を
+  入れる。[0] を空けると、利用者が `~/.tmux.conf` で足した最初の変数が [0] に入り、`tmux source-file /etc/tmux.conf` で黙って
+  消える。環境変数ガイド（[environment-variables.md](../docs/user/environment-variables.md)）が勧める
+  `set -ga update-environment " VSCODE_IPC_HOOK_CLI ..."` を入れた利用者では、`VSCODE_IPC_HOOK_CLI` が消え、窓の再接続の後に
+  tmux の中からエディタを開けなくなる。決定 3 の戻し方の `DISPLAY` も同じく消える（実測。下の表）
+- 採らなかった案: [0] を空の文字列で置き換える。セッション環境に名前の無い `-` の行ができ、何のための行かが読み手に分からない
 - 採らなかった案: `DISPLAY` を除いた並びを書き下す（`set -g update-environment "KRB5CCNAME …"`。並びが書いたときの tmux の版に
   固まり、base の tmux が上がって既定に足された変数（3.7 以降の `WAYLAND_DISPLAY` など）を黙って落とす）
 - 採らなかった案: 番号を指さずに値で消す（tmux に配列から値で消す書き方は無い。`%if` の書式でも配列の要素を値で探せない）
-- **代償**: 将来の tmux が先頭を `DISPLAY` 以外にすると、別の変数を消す。テスト（受け入れ条件 3 の行）が「実効値 = その tmux の
-  既定から `DISPLAY` を除いた並び」で縛るので、CI と base を建てた後の確認で気づける
+- **代償**: 将来の tmux が先頭を `DISPLAY` 以外にすると、別の変数を置き換えて落とす。テスト（受け入れ条件 3 の行）が「実効値 =
+  その tmux の既定の先頭を `DEVBASE_NO_DISPLAY` に置き換えた並び」で縛るので、CI と base を建てた後の確認で気づける。
+  利用者が `~/.tmux.conf` で `set -g update-environment "…"`（`-a` を付けない書き方）で並び全体を書き替えた場合は、
+  `/etc/tmux.conf` を読み直すとその [0] が置き換わる。並び全体を書き替える利用者は `~/.tmux.conf` も読み直す必要があり、
+  これは既定の値を上書きする設定に共通の振る舞いである
 - 根拠: Value 1（MVV バージョン 1）
 
 実測（tmux 3.4、専用のソケット。`containers/base/tmux.conf` に 2 行を足した設定）:
 
 | 操作 | 結果 |
 | --- | --- |
-| `DISPLAY=:0` の端末でサーバーを起動 → `show -g update-environment` | `[1] KRB5CCNAME` から `[7] XAUTHORITY` の 7 個。`[0] DISPLAY` が無い |
-| 同じ設定を `source-file` で読み直す | 同じ 7 個（2 つ目を消さない） |
+| `DISPLAY=:0` の端末でサーバーを起動 → `show -g update-environment` | `[0] DEVBASE_NO_DISPLAY` と、`[1] KRB5CCNAME` から `[7] XAUTHORITY` の 7 個。`DISPLAY` が無い |
+| 同じ設定を `source-file` で読み直す | 同じ 8 個（2 つ目以降を消さない） |
+| 利用者の設定 `set -ga update-environment " VSCODE_IPC_HOOK_CLI"` を読み、その後に同じ設定を 2 回読み直す | `[8] VSCODE_IPC_HOOK_CLI` が残る。`DISPLAY=:1 VSCODE_IPC_HOOK_CLI=/v` の端末から作ったセッションの環境に `VSCODE_IPC_HOOK_CLI=/v` が入る |
+| 利用者の設定 `set -ga update-environment DISPLAY` を読み、その後に同じ設定を読み直す | `[8] DISPLAY` が残り、`DISPLAY=:1` の端末から作ったセッションの環境に `DISPLAY=:1` が入る |
+| 比べるために、1 行目を `set -gu 'update-environment[0]'` にして同じ順に読む | 利用者の `VSCODE_IPC_HOOK_CLI` が `[0]` に入り、読み直すと消える |
 | `DISPLAY=:1 SSH_AUTH_SOCK=/x/y` の端末から新しいセッション → `show-environment -t` | `SSH_AUTH_SOCK=/x/y`。`DISPLAY` の行は無い |
 | `show-environment -g` の `DISPLAY` | 0 行 |
 | `DISPLAY=:1` の端末から既にあるセッションへ `new-window` → ペインの `env` | `DISPLAY` が無い |
@@ -127,7 +143,11 @@ flowchart LR
 ## 影響と危険
 
 - **働く範囲**: base イメージと、それから派生したイメージで作ったコンテナの tmux。base を建て直し、コンテナを作り直した後に効く。
-  稼働中のコンテナでは `tmux source-file /etc/tmux.conf` で 2 行を読み込めるが、既にあるペインのシェルの `DISPLAY` は残る
+  `/etc/tmux.conf` はイメージを建てるときに焼き込まれる（`containers/base/Dockerfile` の `COPY`）。作り直したコンテナでは
+  tmux サーバーが新しく起動して 2 行を読むので、`source-file` は要らない
+- **稼働中のコンテナ**: `/etc/tmux.conf` は古いままで、2 行は入っていない。このため `tmux source-file /etc/tmux.conf` を
+  打っても何も変わらない。作り直す前に固まりを避けるには、`~/.tmux.conf` に同じ 2 行を書いて `tmux source-file ~/.tmux.conf`
+  を打つか、claude を起動する前に `unset DISPLAY` する。どちらの場合も、既にあるペインのシェルの `DISPLAY` は残る
 - **プロジェクトごとに違うもの**: 無い。全プロジェクトで同じ既定で、利用者ごとの違いは `~/.tmux.conf` で受ける
 - **当たるモード**: 該当しない（開発環境のイメージの既定を変えるだけで、開発の進め方の種類によって振る舞いが変わらない）
 - **壊れうる箇所**: tmux の中で `DISPLAY` を見て GUI を開くプログラムは、既定では開かなくなる。`gcloud auth login` は既に
@@ -154,8 +174,9 @@ flowchart LR
 | 受け入れ条件・不変条件 | どの振る舞いで縛るか | どう壊したら落ちるべきか |
 | --- | --- | --- |
 | 1. ペインに `DISPLAY` が入らない | `DISPLAY=:0` の端末で `containers/base/tmux.conf` を読ませてサーバーを起動し、`DISPLAY=:0` と `DISPLAY=:1` の端末から作ったセッション・ウィンドウ・分けたペインのプロセスの環境に `DISPLAY` が無い。全体の環境にも無い | 2 行のどちらか一方を消すと落ちる（`update-environment` の行を消すとセッション環境から、全体の環境の行を消すとサーバーを起動した端末の値が、ペインに渡る） |
-| 3. ほかの変数はこれまでどおりコピーされる | 実効の `update-environment` が、そのテストを走らせる tmux の既定（設定を読まない tmux の値）から `DISPLAY` だけを除いた並びと一致する。`SSH_AUTH_SOCK` を持つ端末から attach し直すと、セッション環境の `SSH_AUTH_SOCK` が新しい値になる | 並びを書き下す形にして版の既定と違えると落ちる。先頭以外を消すと落ちる |
+| 3. ほかの変数はこれまでどおりコピーされる | 実効の `update-environment` が、そのテストを走らせる tmux の既定（設定を読まない tmux の値）の先頭を `DEVBASE_NO_DISPLAY` に置き換えた並びと一致する。`SSH_AUTH_SOCK` を持つ端末から attach し直すと、セッション環境の `SSH_AUTH_SOCK` が新しい値になる | 並びを書き下す形にして版の既定と違えると落ちる。先頭以外を置き換えると落ちる |
 | 3. 読み直しで壊れない（決定 2 の前提。読み直すたびに要素が減ると、条件 3 の変数が消える） | 同じ設定を `source-file` でもう一度読ませても、実効の `update-environment` が変わらない | 読み直すたびに要素が減る書き方にすると落ちる |
+| 3. 読み直しで利用者が足した変数が消えない（決定 2） | `containers/base/tmux.conf` を読ませてサーバーを起動し、利用者の設定 `set -ga update-environment " VSCODE_IPC_HOOK_CLI"` を読ませた後に、`containers/base/tmux.conf` を `source-file` で読み直す。実効の `update-environment` に `VSCODE_IPC_HOOK_CLI` が残り、`VSCODE_IPC_HOOK_CLI` を持つ端末から作ったセッションの環境にその値が入る | 1 行目を `set -gu 'update-environment[0]'`（[0] を空ける書き方）にすると落ちる |
 | 4. ほかの既定値は変わらない | 既存の `tests/containers/test_tmux_conf.py` のテスト（`mouse`・`set-clipboard`・入れ子のコピー・キーの割り当てなど）がそのまま通る | 既存のテストが縛っている |
 | 5. 個人設定で戻せる | 利用者の設定に `set -ga update-environment DISPLAY` を足すと、`DISPLAY=:1` の端末から作ったセッションのペインに `DISPLAY=:1` が入る。利用者向けの文書に同じ 1 行がある | `/etc/tmux.conf` 側で後から読む設定を潰す形（フックなど）にすると落ちる |
 | 2. 窓を再接続した後も claude のコピーが固まらない | 手動確認（リリース後テスト）。要求仕様書の「検証手段」の手順で確かめる | — |
@@ -166,7 +187,7 @@ flowchart LR
 
 | ファイル | 変える中身 | 決定 |
 | --- | --- | --- |
-| `containers/base/tmux.conf` | 末尾に、`DISPLAY` を引き継がない理由（#547）のコメントと 2 行（`set -gu 'update-environment[0]'`・`set-environment -gu DISPLAY`）を足す。コメントに、先頭が `DISPLAY` であることを前提にしていることと、戻し方を書く | 1・2 |
+| `containers/base/tmux.conf` | 末尾に、`DISPLAY` を引き継がない理由（#547）のコメントと 2 行（`set -g 'update-environment[0]' DEVBASE_NO_DISPLAY`・`set-environment -gu DISPLAY`）を足す。コメントに、先頭が `DISPLAY` であることを前提にしていることと、[0] を消さずに置き換える理由（利用者が `set -ga` で足した変数を読み直しで消さないため）と、戻し方を書く | 1・2 |
 | `tests/containers/test_tmux_conf.py` | テスト設計の受け入れ条件 1・3・5 の行のテストを足す。tmux の起動は既存の専用ソケットの形に倣う | 1・2・3 |
 | `docs/user/container-operations.md` | 「tmux（ターミナル）の既定設定」の表に `update-environment` と全体の環境の行を足し、「個人設定で上書きする」に戻し方の 1 行と、既にあるペインは古いままになる注意を書く | 3 |
 | `CHANGELOG.md` | `[Unreleased]` に、tmux の中へ `DISPLAY` を引き継がなくなったことと、戻し方を書く | 1・3 |
@@ -200,7 +221,7 @@ flowchart LR
 | # | 標準・仕様 | 何を定めているか | 設計への反映 | 出典 |
 | --- | --- | --- | --- | --- |
 | STD1 | tmux(1) の「GLOBAL AND SESSION ENVIRONMENT」 | サーバーの起動のときに環境を全体の環境へコピーする。ウィンドウを作るときに全体の環境とセッション環境を合わせ、両方にある変数はセッション環境の値が優先される。`update-environment` はセッションを作るとき・attach し直すときにセッション環境を端末から更新する | 2 つの環境の両方から外す（決定 1） | https://github.com/tmux/tmux/blob/master/tmux.1 （2026-11-30） |
-| STD2 | tmux の `update-environment` の既定（`options-table.c`） | 3.4: `DISPLAY KRB5CCNAME SSH_ASKPASS SSH_AUTH_SOCK SSH_AGENT_PID SSH_CONNECTION WINDOWID XAUTHORITY`。3.6・3.6a: 3.4 に `MSYSTEM` を足す。3.7・3.8: さらに `WAYLAND_DISPLAY`・`XDG_CURRENT_DESKTOP`・`XDG_SESSION_DESKTOP`・`XDG_SESSION_TYPE` を足す。どの版も先頭は `DISPLAY`。挙げた変数が端末の環境に無いと、tmux はその変数をセッション環境で消した扱いにする | 先頭の 1 つだけを消す（決定 2）。並びを書き下さない | `gh api "repos/tmux/tmux/contents/options-table.c?ref=<版>"`（3.4・3.6・3.6a・3.7・3.8、2026-11-30）、tmux(1) の `update-environment` |
+| STD2 | tmux の `update-environment` の既定（`options-table.c`） | 3.4: `DISPLAY KRB5CCNAME SSH_ASKPASS SSH_AUTH_SOCK SSH_AGENT_PID SSH_CONNECTION WINDOWID XAUTHORITY`。3.6・3.6a: 3.4 に `MSYSTEM` を足す。3.7・3.8: さらに `WAYLAND_DISPLAY`・`XDG_CURRENT_DESKTOP`・`XDG_SESSION_DESKTOP`・`XDG_SESSION_TYPE` を足す。どの版も先頭は `DISPLAY`。挙げた変数が端末の環境に無いと、tmux はその変数をセッション環境で消した扱いにする | 先頭の 1 つだけを使わない名前で置き換える（決定 2）。並びを書き下さない | `gh api "repos/tmux/tmux/contents/options-table.c?ref=<版>"`（3.4・3.6・3.6a・3.7・3.8、2026-11-30）、tmux(1) の `update-environment` |
 
 | STD3 | Ubuntu の tmux のパッケージ | ubuntu 26.04（resolute）の tmux は 3.6a-2（更新で 3.6a-2ubuntu0.2）。24.04（noble）は 3.4 | base の tmux の版と、CI との版の違い（決定 2 のテストの組み方） | https://launchpad.net/ubuntu/+source/tmux （2026-12-01） |
 
