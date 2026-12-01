@@ -48,7 +48,7 @@ flowchart LR
 | `lib/devbase/env/ssh_config.py`（新設） | 手元の設定から `Host` の区画を取り出し、固定の AWS 環境を足し、秘密鍵を拒み、`SSH_CONFIG_BASE64` の値（tar.gz の base64）にまとめる。純粋な処理 |
 | `lib/devbase/env/collectors/ssh.py`（新設） | `devbase env init` / `sync` の取り込み。選択（`Host` の行・スクリプト・固定の値）を `.env.sources.yml` の取り込みの選択に書く |
 | `lib/devbase/env/keys.py`・`lib/devbase/commands/env.py`（変更） | 鍵の名前を足し、`devbase env sync` が `ssh` の取り込みの選択を読んで値を書く |
-| `containers/base/entrypoint.sh` の `devbase_setup_ssh_config`（変更） | 値を検査し、コンテナの層へ復元する。管理外のコマンドは上書きしない |
+| `containers/base/entrypoint.sh` の `devbase_setup_ssh_config`（変更） | 値を検査（メンバーの形、秘密鍵、config の指示語の許可リストと拒否、`ssh -G`）し、コンテナの層へ復元する。管理外のコマンドは上書きしない |
 
 ## データ構造
 
@@ -124,10 +124,10 @@ flowchart TD
 ### 決定 4: 壊れた設定でコンテナの ssh を止めないよう、選ぶ単位を `Host` の区画にし、置く前に ssh で読めるかを確かめる
 
 - **質問**: 手元の config を丸ごと渡すか、区画を選ぶか。読めない設定をどう扱うか
-- **選んだ案**: `Host` の行を選んで区画だけを渡す（`Match`・`Include`・`Host *` は選ばない）。復元の前に `ssh -G -F <一時のファイル> devbase-check` で読めるかを確かめ、終了コードが 0 でなければ置かない。手元で実測した例: macOS 向けの指定 `UseKeychain yes` を含む config は、base の ssh で終了コード 255 になり、そのまま `/etc/ssh/ssh_config.d` へ置くとコンテナのすべての ssh（git の ssh を含む）が止まる。存在しない `Include` は終了コード 0
+- **選んだ案**: `Host` の行を選んで区画だけを渡す（`Match`・`Include`・`Host *` は選ばない）。復元の前に `ssh -G -F <一時のファイル> devbase-check` で読めるかを確かめ、終了コードが 0 でなければ置かない。さらに復元の側は、値の作り手を信用せず、config の行を検査する。許す指示語は `Host`・`HostName`・`User`・`Port`・`IdentityFile`・`IdentitiesOnly`・`ProxyCommand`・`ProxyJump`・`ServerAliveInterval`・`ServerAliveCountMax`・`StrictHostKeyChecking`・`UserKnownHostsFile` とし、これ以外の指示語を含む config は置かない。許可リストにある指示語でも、`Host *` と、`*`・`?`・`!` を含む `Host` のパターン、`Match`・`Include`・`LocalCommand`・`PermitLocalCommand` は拒む。これは値を作る側の選択（上の「選ばない」）とは別に、復元の側で同じ規則を持つ（決定 3 の秘密鍵と同じ考え方）。`ProxyCommand` は特定の `Host` に対してだけ効くので許す。手元で実測した例: macOS 向けの指定 `UseKeychain yes` を含む config は、base の ssh で終了コード 255 になり、そのまま `/etc/ssh/ssh_config.d` へ置くとコンテナのすべての ssh（git の ssh を含む）が止まる。存在しない `Include` は終了コード 0
 - 採らなかった案: config を丸ごと渡す（`UseKeychain` などの手元だけの指定で、コンテナの ssh が止まる。`Host *` が全接続先へ効く）
 - 採らなかった案: 検査せずに置く（上のとおり、壊れた区画 1 つで全 ssh が止まる）
-- **代償**: `Host *` に書いた共通の指定は配れない。`Match exec` を含む設定は選べない
+- **代償**: `Host *` に書いた共通の指定は配れない。`Match exec` を含む設定は選べない。許可リストに無い指示語（たとえば `ForwardAgent` や `Compression`）を使う区画は復元の側で拒まれるので、必要になったら許可リストへ足す
 - 根拠: Value 1「入った時点で使える」（MVV バージョン 1）
 
 ### 決定 5: 環境の値に負けないよう、`ProxyCommand` の AWS のプロファイルとリージョンは配る側が固定する
@@ -193,6 +193,7 @@ flowchart TD
 | 3・4. 共通ボリュームへ書かない | 復元の前後で、`~/.ssh` に見立てたディレクトリの中身と更新時刻が同じ。2 つのグループの値で別々の層へ復元し、互いの `ssh -G` に相手が現れない | 復元が `~/.ssh` へ書くと落ちる |
 | 5. 管理外の同名を上書きしない | 置いたコマンドの一覧に無い同名のコマンドが残り、警告が出る。`/usr/local/bin` 以外の PATH 上にある同名（`sudo` など。組み込みと同名の `true`・`test` も）のときも置かず、警告が出る | 一覧を見ずに上書きする、または PATH 上の同名を見ずに置くと落ちる |
 | 6. 読めない設定は置かない | `UseKeychain` を含む値で何も置かれず、警告し、終了コード 0 | 検査を省くと落ちる |
+| 6b. 危険な指示を置かない | 手で作った値に `Host *` + `ProxyCommand`・`Match exec`・`LocalCommand`・`PermitLocalCommand`・`Include <任意のパス>`・許可リスト外の指示語がそれぞれ入っているとき、何も置かれず、警告し、終了コード 0。許可リストの指示語だけの区画は置かれる | 復元の側の行の検査を外すと落ちる |
 | 7. 秘密鍵を拒む | 値にまとめる側が `PRIVATE KEY` を持つファイルを拒み、復元の側が同じメンバーを置かない | どちらかの検査を外すと落ちる |
 | 8・9. 環境の値に負けない | 環境に別の `AWS_REGION` を入れて、置いた `ProxyCommand`（環境を表示する偽のスクリプト）が固定の値を見る。固定の値が無い区画で警告が出る | 固定を足さないと落ちる |
 | 10. 道具が無い警告 | 固定を足した後の形（`ProxyCommand env K=V <X>`）で、`PATH` に無い `<X>` に警告が出る。`env` と `K=V` は読み飛ばす。絶対パスは警告しない | 警告を出さないと落ちる |
