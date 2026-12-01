@@ -1148,14 +1148,14 @@
     {
       "term": "X の中継",
       "context": "tmux",
-      "meaning": "VS Code Dev Containers の vscode-server が、コンテナの中の /tmp/.X11-unix/X<番号> で待ち受け、接続を VS Code の窓を通して手元の X へ渡すもの。窓をつなぎ直すと古い中継は応答しないまま残り、新しい中継は次の番号に作られる",
+      "meaning": "VS Code Dev Containers の vscode-server が、コンテナの中の /tmp/.X11-unix/X<番号> で待ち受け、接続を VS Code の窓を通して手元の X へ渡すもの。窓を再接続すると古い中継は応答しないまま残り、新しい中継は次の番号に作られる",
       "source": "",
       "pending_source": "issues/issue-547-design.md"
     },
     {
       "term": "全体の環境",
       "context": "tmux",
-      "meaning": "tmux サーバーが持つ、すべてのセッションに共通の環境変数（show-environment -g）。サーバーを起動したときの環境を写して作り、ペインを作るときにセッション環境と合わせる",
+      "meaning": "tmux サーバーが持つ、すべてのセッションに共通の環境変数（show-environment -g）。サーバーを起動したときの環境をコピーして作り、ペインを作るときにセッション環境と合わせる",
       "source": "",
       "pending_source": "issues/issue-547-design.md"
     }
