@@ -126,6 +126,7 @@ tests/containers/test_entrypoint_ssh_config.py *
 - `devbase_setup_ssh_config`
   - 事前条件: `SSH_CONFIG_BASE64` が空でも呼んでよい
   - 事後条件: 置いたものはすべて置いたコマンドの一覧（`50-devbase.bin.list`）にあるか、`50-devbase.conf` である。`~/.ssh` と共通ボリュームには何も書かない
+  - 警告の規則: `ProxyCommand` の行は、先頭の `env` と、それに続く `K=V` の形の語を読み飛ばし、最初に残った語（実コマンド）を `PATH` で確かめる。絶対パスと `%` で始まる語は見ない
   - 副作用: `sudo install`・`sudo rm`・`ssh -G`・`tar`
 
 ### 異常系の処理
@@ -136,11 +137,11 @@ tests/containers/test_entrypoint_ssh_config.py *
 | 同上 | 不正なメンバー・秘密鍵 | 値の作り手の誤り | メンバーの検査 | そのメンバーだけ置かない | `Warning: 置かないメンバー: <名前>`。0 | 同上 |
 | 同上 | `ssh -G -F` が非 0 | `UseKeychain` など | 置く前 | config を置かない（スクリプトは置く） | `Warning: ssh の設定を読めないため置きません`。0 | 前の起動の config が残っていれば消す |
 | 同上 | 管理外の同名のコマンド | 利用者が置いた | 置く前（置いたコマンドの一覧に無く `/usr/local/bin` に存在する） | そのスクリプトだけ置かない | `Warning: <名前> は devbase が置いたものでないため置きません`。0 | — |
-| 同上 | システムのコマンドと同名 | 値の作り手の誤りか悪意 | 置く前（`command -v <名前>` が `/usr/local/bin` 以外のパスを返す） | そのスクリプトだけ置かない | `Warning: <名前> は PATH 上の既存のコマンドを隠すため置きません`。0 | — |
+| 同上 | システムのコマンドと同名 | 値の作り手の誤りか悪意 | 置く前（`type -P <名前>` が `/usr/local/bin` 以外のパスを返す。`type -P` は組み込み・関数・エイリアスを除いて実行ファイルだけを引くので、`/usr/bin` に実体がある `true`・`test`・`kill`・`printf`・`echo`・`pwd` なども拒む。`command -v` は組み込みではパスを返さないので使わない） | そのスクリプトだけ置かない | `Warning: <名前> は PATH 上の既存のコマンドを隠すため置きません`。0 | — |
 | 同上 | シンボリックリンク・ハードリンク・デバイスなど通常のファイルでないメンバー | 値の作り手の誤りか悪意 | 展開の前に `tar -tvf` で種類を見る。展開の後は `[ -f ] && ! [ -L ]` で確かめる | 置かない。リンクの先は読まない | `Warning: 置かないメンバー: <名前>`。0 | 同上 |
 | 同上 | 置き先がマウント点 | プロジェクトのマウント | `mountpoint -q` | 置かない・消さない | `Warning: <パス> はマウント点のため置きません`。0 | — |
 | `devbase_ssh_install_file` | `sudo` が無い・失敗 | 権限 | `install` の終了コード | 1 を返す | 呼び出し側の警告。0 | — |
-| `devbase_setup_ssh_config` | `ProxyCommand` の先頭が `PATH` に無い | 道具が無い | 置いた後の `command -v` | 警告だけ | `Warning: ProxyCommand の <コマンド> が PATH にありません`。0 | — |
+| `devbase_setup_ssh_config` | `ProxyCommand` の実コマンドが `PATH` に無い | 道具が無い | 置いた後の `command -v`（対象は、先頭の `env` と `K=V` の語を読み飛ばした最初の語。配る側が `env K=V <X>` に書き換えるため、先頭の語は常に `env` である） | 警告だけ | `Warning: ProxyCommand の <コマンド> が PATH にありません`。0 | — |
 
 ### 処理の手順
 
@@ -168,5 +169,5 @@ tests/containers/test_entrypoint_ssh_config.py *
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `devbase_setup_ssh_config` | 一時のディレクトリへ復元し、`ssh -G` が `hostname` と固定の `ProxyCommand` を返す。環境に別の `AWS_REGION` を入れても偽のスクリプトが固定の値を見る | 値が無い・一覧のものだけ消える。64 KiB ちょうどと超過 | 不正な tar・`UseKeychain`（置かない）・管理外の同名・PATH 上のシステムのコマンドと同名（`sudo` など）・リンクのメンバー（`/etc/shadow` へのシンボリックリンクの `config` と `bin/x`。置かれず、先の中身が写らない）・秘密鍵のメンバー・マウント点（`mountpoint` を偽の実装にする）・`sudo` の失敗。すべて終了コード 0 |
+| `devbase_setup_ssh_config` | 一時のディレクトリへ復元し、`ssh -G` が `hostname` と固定の `ProxyCommand` を返す。環境に別の `AWS_REGION` を入れても偽のスクリプトが固定の値を見る | 値が無い・一覧のものだけ消える。64 KiB ちょうどと超過 | 不正な tar・`UseKeychain`（置かない）・管理外の同名・PATH 上のシステムのコマンドと同名（`sudo` など。組み込みと同名の `true`・`test` も含む）・リンクのメンバー（`/etc/shadow` へのシンボリックリンクの `config` と `bin/x`。置かれず、先の中身が写らない）・秘密鍵のメンバー・マウント点（`mountpoint` を偽の実装にする）・`sudo` の失敗。すべて終了コード 0 |
 | `devbase_ssh_install_file` | `sudo` の偽の実装で置く | 親が書けるときの経路 | 書けない親で 1 を返す |
