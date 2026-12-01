@@ -1156,6 +1156,20 @@
       "context": "tmux",
       "meaning": "tmux サーバーが持つ、すべてのセッションに共通の環境変数（show-environment -g）。サーバーを起動したときの環境をコピーして作り、ペインを作るときにセッション環境と合わせる",
       "source": "docs/specifications/tmux-display.md"
+    },
+    {
+      "term": "配布された ssh の設定",
+      "context": "secret",
+      "meaning": "SSH_CONFIG_BASE64 から復元され、コンテナの層（/etc/ssh/ssh_config.d と /usr/local/bin）に置かれる Host の区画とスクリプト。共通ボリュームの ~/.ssh には置かない",
+      "source": "",
+      "pending_source": "issues/issue-552-design.md"
+    },
+    {
+      "term": "固定の AWS 環境",
+      "context": "secret",
+      "meaning": "配る側が ProxyCommand の先頭へ足す AWS_PROFILE・AWS_REGION・AWS_DEFAULT_REGION の指定。コンテナの環境の値に負けないための固定",
+      "source": "",
+      "pending_source": "issues/issue-552-design.md"
     }
   ]
 }
