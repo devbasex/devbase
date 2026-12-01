@@ -51,6 +51,9 @@ tmux の中でさらに tmux を動かす（入れ子）場合も、内側の tm
 
 `Ctrl+Home` は VS Code や Windows 側の操作と競合するため、tmux では割り当てない。
 
+tmux の中のプロセスには `DISPLAY` を渡さない。Claude Code などはコピーのときに X へつながず、tmux 経由の OSC 52 で
+手元のクリップボードへ届ける（[tmux の中へ DISPLAY を引き継がない](tmux-display.md)）。
+
 ## データ・設定
 
 | 対象 | 保存先または設定 | 共有範囲 |
@@ -83,3 +86,4 @@ tmux は `/etc/tmux.conf` の後に `~/.tmux.conf` を読むため、利用者�
 
 - [コンテナ操作ガイド](../user/container-operations.md)
 - [tmux のセッションを名指しで扱うコマンド（tmux-session）](tmux-named-session.md)（`/etc/tmux.conf` の `prefix S`）
+- [tmux の中へ DISPLAY を引き継がない](tmux-display.md)（`/etc/tmux.conf` の `update-environment` と全体の環境）

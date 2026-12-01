@@ -268,6 +268,17 @@ RUN set -eux; \
 # ~/.tmux.conf より先に読まれるので、利用者は個人設定で上書きできる。
 COPY --chmod=0644 tmux.conf /etc/tmux.conf
 
+# tmux.conf は update-environment の先頭 ([0]) が DISPLAY である前提で、そこだけを置き換えて
+# tmux の中へ DISPLAY を引き継がない (#547)。base の tmux が上がって先頭が変わると、別の変数を
+# 黙って落とすため、設定を読まない tmux の既定の [0] が DISPLAY でなければビルドを止める。
+RUN set -eu; \
+    first="$(env -u TMUX tmux -f /dev/null -S /tmp/devbase-tmux-check start-server \; show -gv 'update-environment[0]')"; \
+    rm -f /tmp/devbase-tmux-check; \
+    if [ "$first" != DISPLAY ]; then \
+        echo "tmux の update-environment の既定の [0] が DISPLAY でない ($first)。tmux.conf の #547 の行を見直す" >&2; \
+        exit 1; \
+    fi
+
 # tmux セッションの整理コマンド。tmux-first は居座りクライアントを切断して
 # 一番若い番号のセッションへ切り替え、tmux-clean は置き去りのセッションを削除する。
 # tmux-session は 1 つのセッションを名指しで移る・調べる・落とす (#234)。prefix S の
