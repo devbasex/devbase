@@ -67,7 +67,7 @@ tests/containers/test_entrypoint_ssh_config.py *
 | `pin_aws_env` | 3 つの値を足す | すでに `env AWS_…` の行 | 値に空白・`;` で `ValueError`。固定が無い行を返す |
 | `is_private_key` | 通常のスクリプトは偽 | `id_ed25519.pub` | `-----BEGIN OPENSSH PRIVATE KEY-----` で真 |
 | `pack_value` | 往復で同じ中身 | 65536 バイトちょうど・超過 | 秘密鍵・不正な名前 |
-| `unpack_check` | 往復 | メンバー数 0 | 絶対パス・`..`・シンボリックリンクのメンバーは捨てる |
+| `unpack_check` | 往復 | メンバー数 0 | 絶対パス・`..`・シンボリックリンク・ハードリンクなど通常のファイル以外のメンバーは捨てる（`entrypoint.sh` 側も同じ規則） |
 
 ### ログと記録の出力
 
@@ -135,7 +135,9 @@ tests/containers/test_entrypoint_ssh_config.py *
 | `devbase_setup_ssh_config` | base64・tar が読めない・64 KiB 超 | 値の破損 | 展開の前（長さ 65536 文字）・展開（展開後 256 KiB・メンバー 32 個） | 既定値で続ける（何も置かない） | `Warning: SSH_CONFIG_BASE64 を読めない（<理由>）`。0 | 一時ディレクトリを消す。次の起動で再実行 |
 | 同上 | 不正なメンバー・秘密鍵 | 値の作り手の誤り | メンバーの検査 | そのメンバーだけ置かない | `Warning: 置かないメンバー: <名前>`。0 | 同上 |
 | 同上 | `ssh -G -F` が非 0 | `UseKeychain` など | 置く前 | config を置かない（スクリプトは置く） | `Warning: ssh の設定を読めないため置きません`。0 | 前の起動の config が残っていれば消す |
-| 同上 | 管理外の同名のコマンド | 利用者が置いた | 置く前（置いたコマンドの一覧に無く存在する） | そのスクリプトだけ置かない | `Warning: <名前> は devbase が置いたものでないため置きません`。0 | — |
+| 同上 | 管理外の同名のコマンド | 利用者が置いた | 置く前（置いたコマンドの一覧に無く `/usr/local/bin` に存在する） | そのスクリプトだけ置かない | `Warning: <名前> は devbase が置いたものでないため置きません`。0 | — |
+| 同上 | システムのコマンドと同名 | 値の作り手の誤りか悪意 | 置く前（`command -v <名前>` が `/usr/local/bin` 以外のパスを返す） | そのスクリプトだけ置かない | `Warning: <名前> は PATH 上の既存のコマンドを隠すため置きません`。0 | — |
+| 同上 | シンボリックリンク・ハードリンク・デバイスなど通常のファイルでないメンバー | 値の作り手の誤りか悪意 | 展開の前に `tar -tvf` で種類を見る。展開の後は `[ -f ] && ! [ -L ]` で確かめる | 置かない。リンクの先は読まない | `Warning: 置かないメンバー: <名前>`。0 | 同上 |
 | 同上 | 置き先がマウント点 | プロジェクトのマウント | `mountpoint -q` | 置かない・消さない | `Warning: <パス> はマウント点のため置きません`。0 | — |
 | `devbase_ssh_install_file` | `sudo` が無い・失敗 | 権限 | `install` の終了コード | 1 を返す | 呼び出し側の警告。0 | — |
 | `devbase_setup_ssh_config` | `ProxyCommand` の先頭が `PATH` に無い | 道具が無い | 置いた後の `command -v` | 警告だけ | `Warning: ProxyCommand の <コマンド> が PATH にありません`。0 | — |
@@ -166,5 +168,5 @@ tests/containers/test_entrypoint_ssh_config.py *
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `devbase_setup_ssh_config` | 一時のディレクトリへ復元し、`ssh -G` が `hostname` と固定の `ProxyCommand` を返す。環境に別の `AWS_REGION` を入れても偽のスクリプトが固定の値を見る | 値が無い・一覧のものだけ消える。64 KiB ちょうどと超過 | 不正な tar・`UseKeychain`（置かない）・管理外の同名・秘密鍵のメンバー・マウント点（`mountpoint` を偽の実装にする）・`sudo` の失敗。すべて終了コード 0 |
+| `devbase_setup_ssh_config` | 一時のディレクトリへ復元し、`ssh -G` が `hostname` と固定の `ProxyCommand` を返す。環境に別の `AWS_REGION` を入れても偽のスクリプトが固定の値を見る | 値が無い・一覧のものだけ消える。64 KiB ちょうどと超過 | 不正な tar・`UseKeychain`（置かない）・管理外の同名・PATH 上のシステムのコマンドと同名（`sudo` など）・リンクのメンバー（`/etc/shadow` へのシンボリックリンクの `config` と `bin/x`。置かれず、先の中身が写らない）・秘密鍵のメンバー・マウント点（`mountpoint` を偽の実装にする）・`sudo` の失敗。すべて終了コード 0 |
 | `devbase_ssh_install_file` | `sudo` の偽の実装で置く | 親が書けるときの経路 | 書けない親で 1 を返す |
