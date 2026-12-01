@@ -18,15 +18,15 @@ flowchart LR
 
 - `~/.ssh` は共通ボリュームへの symlink で、起動の処理は張るだけである
 - 環境変数をファイルへ復元する鍵は 3 種で、ssh の設定は無い
-- ホームのボリューム（`devbase_home_ubuntu`）は全コンテナで共通で、グループのホームのボリュームはグループごとである。`/etc` と `/usr/local` はどのボリュームにも載らず、コンテナの層にある
+- `/persistent/ai`（`~/.ssh` の実体はその中の `.ssh`）は、ホームのボリューム（`devbase_home_ubuntu`）で、全コンテナで共通である。グループのホームのボリューム（`devbase_home_<グループ>`）はグループごとである。この文書の「共通ボリューム」は前者を指す。`/etc` と `/usr/local` はどのボリュームにも載らず、コンテナの層にある
 
 ## 文脈と制約
 
 - 機密の置き場の値は、起動するプロジェクトのアカウントグループの置き場から読まれ、そのグループのコンテナにだけ渡る（[機密の置き場の仕様](../docs/specifications/secret-backend.md)の「アカウントグループごとの置き場」）
-- 環境変数の 1 つの値は、Linux では 128 KiB までしか渡せない。上限を 64 KiB とする
+- 環境変数の 1 つの値は、Linux では 128 KiB までしか渡せない。値（base64 の文字列）の上限を 64 KiB（65536 文字）とする。復元側は、展開後も 256 KiB・メンバー 32 個までに制限する
 - コンテナの起動の処理は開発ユーザーで動き、`sudo` を使える（Git の認証情報の置き方が前例）。失敗でコンテナの起動は止めない
 - base の Ubuntu の `/etc/ssh/ssh_config` は `Include /etc/ssh/ssh_config.d/*.conf` を持つ。ssh は `~/.ssh/config`、`/etc/ssh/ssh_config` の順に読み、同じ指定は先に得た値が勝つ（STD1）
-- base の変更は P1 で人の承認が要る。この設計は base に道具を足さない。`containers/base/entrypoint.sh` を変えるので、反映には base の建て直しが要る
+- base の変更は P1（base の道具と版を変える操作）で人の承認が要る。この設計は base に道具を足さない。`containers/base/entrypoint.sh` を変えるので、反映には base の建て直しが要る
 
 ## 解き方の全体像
 
@@ -46,7 +46,8 @@ flowchart LR
 | 要素 | 責務 |
 | --- | --- |
 | `lib/devbase/env/ssh_config.py`（新設） | 手元の設定から `Host` の区画を取り出し、固定の AWS 環境を足し、秘密鍵を拒み、`SSH_CONFIG_BASE64` の値（tar.gz の base64）にまとめる。純粋な処理 |
-| `lib/devbase/env/collectors/ssh.py`（新設） | `devbase env init` / `sync` の取り込み。選択（`Host` の行・スクリプト・固定の値）を `.env.sources.yml` に控える |
+| `lib/devbase/env/collectors/ssh.py`（新設） | `devbase env init` / `sync` の取り込み。選択（`Host` の行・スクリプト・固定の値）を `.env.sources.yml` の取り込みの選択に書く |
+| `lib/devbase/env/keys.py`・`lib/devbase/commands/env.py`（変更） | 鍵の名前を足し、`devbase env sync` が `ssh` の取り込みの選択を読んで値を書く |
 | `containers/base/entrypoint.sh` の `devbase_setup_ssh_config`（変更） | 値を検査し、コンテナの層へ復元する。管理外のコマンドは上書きしない |
 
 ## データ構造
@@ -55,31 +56,32 @@ flowchart LR
 
 | メンバー | 中身 | 復元先 |
 | --- | --- | --- |
-| `config`（1 つ） | `Host` の区画の並び。1 行目に `# devbase が SSH_CONFIG_BASE64 から作った。手で直さない` を置く | `/etc/ssh/ssh_config.d/50-devbase.conf`（0644） |
+| `config`（1 つ） | `Host` の区画の並び。復元の側が、置くときに 1 行目へ `# devbase が SSH_CONFIG_BASE64 から作った。手で直さない` を足す | `/etc/ssh/ssh_config.d/50-devbase.conf`（0644） |
 | `bin/<名前>`（0 個以上） | スクリプト。名前は `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` | `/usr/local/bin/<名前>`（0755） |
 
-devbase が置いたコマンドの名前は `/etc/ssh/ssh_config.d/50-devbase.bin.list`（`*.conf` ではないので ssh は読まない）に 1 行ずつ控える。次の起動で置き直す対象と、値が無いときに消す対象は、この一覧にあるものだけである。
+devbase が置いたコマンドの名前は、置いたコマンドの一覧 `/etc/ssh/ssh_config.d/50-devbase.bin.list`（`*.conf` ではないので ssh は読まない）に 1 行ずつ書く。次の起動で置き直す対象と、値が無いときに消す対象は、この一覧にあるものだけである。
 
-選択の控え（`.env.sources.yml` の `ssh` の項目）は、`type: ssh_blocks`、`hosts`（選んだ `Host` の行をそのまま）、`scripts`（手元のパス）、`aws_env`（`AWS_PROFILE`・`AWS_REGION`・`AWS_DEFAULT_REGION` の固定の値）を持つ。
+取り込みの選択（用語集）は、`.env.sources.yml` の `ssh` の項目に置き、`type: ssh_blocks`、`hosts`（選んだ `Host` の行をそのまま）、`scripts`（手元のパス）、`aws_env`（`AWS_PROFILE`・`AWS_REGION`・`AWS_DEFAULT_REGION` の固定の値）を持つ。
 
 ## 入出力のコントラクト
 
 | 入口 | 約束 |
 | --- | --- |
-| `devbase env sync`（`ssh` の項目が控えにあるとき） | 控えの選択で値を作り、置き場へ書く。選んだ `Host` の行が手元の設定に無ければその名前を挙げて書かない |
-| `devbase env init` の `ssh` の取り込み | 手元の設定の `Host` の行を一覧し、選ばせる。固定の値の入力を求め、無ければ警告する（決定 5） |
+| `devbase env sync`（`ssh` の項目があるとき） | 取り込みの選択で値を作り、既存の AWS の取り込みと同じ層・同じグループ（`-p`・`--user`・`--group` の指定どおり）の置き場へ書く。選んだ `Host` の行が手元の設定に無ければその名前を挙げて書かない。macOS だけの指定（`UseKeychain`）を含む区画を選ぶと、コンテナの ssh が読めないため警告する（止めない） |
+| `devbase env init` の `ssh` の取り込み | 手元の設定の `Host` の行を一覧し、選ばせる。固定の値の入力を求め、無ければ警告する（決定 5）。選んだ内容を取り込みの選択へ書く |
 | コンテナの起動 | `SSH_CONFIG_BASE64` があれば検査して復元し、無ければ前に置いたものを消す。どの失敗でも終了コード 0 で次へ進み、警告の行を出す |
 
 ## 処理の流れ
 
 ```mermaid
 flowchart TD
-  a["SSH_CONFIG_BASE64 がある?"] -->|無い| z["控えの一覧にあるものを消して終わる"]
+  a["SSH_CONFIG_BASE64 がある?"] -->|無い| z["置いたコマンドの一覧にあるものを消して終わる"]
   a -->|有る| b["上限 64 KiB・tar の形を確かめる"]
   b -->|不正| w["警告して終わる"]
   b --> c["秘密鍵の本文・不正なメンバーを除く"]
   c --> d["ssh -G -F で config を読めるか確かめる"]
-  d -->|読めない| w
+  d -->|読めない| e0["config は置かず、警告する"]
+  e0 --> e
   d --> e["マウント点でない・管理外の同名が無いものだけ sudo install"]
   e --> f["ProxyCommand の先頭のコマンドが PATH に無ければ警告"]
 ```
@@ -100,7 +102,7 @@ flowchart TD
 ### 決定 2: グループをまたぐ上書きと手置きの上書きを起こさないよう、共通ボリュームの `~/.ssh` へ書かず、コンテナ自身の層へ復元する
 
 - **質問**: 共通ボリュームの `~/.ssh` へグループ別の値を書いてよいか。書かないなら、どこへ置くか
-- **選んだ案**: 設定は `/etc/ssh/ssh_config.d/50-devbase.conf`、スクリプトは `/usr/local/bin` へ復元する。どちらもコンテナの層で、ホームのボリュームにもグループのボリュームにも載らない。ssh は `~/.ssh/config` を先に読むので、利用者が手で書いた指定が勝つ。置き直しは、devbase が控えた一覧のものだけを起動のたびに行う
+- **選んだ案**: 設定は `/etc/ssh/ssh_config.d/50-devbase.conf`、スクリプトは `/usr/local/bin` へ復元する。どちらもコンテナの層で、ホームのボリュームにもグループのボリュームにも載らない。ssh は `~/.ssh/config` を先に読むので、利用者が手で書いた指定が勝つ。置き直しは、devbase が置いたコマンドの一覧のものだけを起動のたびに行う
 - 採らなかった案: `/persistent/ai/.ssh/config` へ書く（共通のボリュームを見る全グループのコンテナが同じファイルを読み書きし、グループ A の接続先がグループ B のコンテナに効く。手で置いた config を上書きし、作り直していないコンテナも古い内容を読む）
 - 採らなかった案: `~/.local/bin` へスクリプトを置く（ホームのボリュームは全コンテナで共通で、グループをまたぐ）
 - 採らなかった案: `~/.ssh/config.d/` を作り `Include` を手置きの config へ足す（共通ボリュームの手置きの config を書き換える）
@@ -114,9 +116,9 @@ flowchart TD
 ### 決定 3: 機密の境界を保つため、秘密鍵は配布の対象にしない
 
 - **質問**: 秘密鍵を値に含めるか。含めないなら config とスクリプトだけを扱うか
-- **選んだ案**: config とスクリプトだけを扱う。値にまとめる側は、本文に `PRIVATE KEY` の行を持つファイルと、メンバーの名前が `id_` で始まるものを拒む。復元の側も、本文に `PRIVATE KEY` の行を持つメンバーを置かない。`IdentityFile` の指定は区画のまま通るので、鍵は利用者が手で `~/.ssh` へ置く
+- **選んだ案**: config とスクリプトだけを扱う。値にまとめる側は、本文に `PRIVATE KEY` の行を持つファイルと、名前が `id_` で始まるファイルを拒む。復元の側も同じ規則（`PRIVATE KEY` の行を持つ・名前が `id_` で始まる）で、該当するメンバーを置かない。`IdentityFile` の指定は区画のまま通るので、鍵は利用者が手で `~/.ssh` へ置く
 - 採らなかった案: 鍵を値に含める（環境変数の値は、コンテナの中でプロセスの一覧と `docker inspect` から読める。鍵の漏れは全接続先に及ぶ。想定の接続先は SSM 越しで、手元の AWS の認証情報を使う）
-- **代償**: 鍵で認証する接続先は、鍵を手で置く手間が残る
+- **代償**: 鍵で認証する接続先は、鍵を手で置く手間が残る。検査は鍵の形式だけを見るので、スクリプトの本文に書いたトークンなどは検出されない。スクリプトに秘密を書かないことは、配る側の責任になる（利用者向けの文書で書く）
 - 根拠: Value 3「プロジェクトごとの設定・機密・データを分け、確認なしに持ち込まない」（MVV バージョン 1）
 
 ### 決定 4: 壊れた設定でコンテナの ssh を止めないよう、選ぶ単位を `Host` の区画にし、置く前に ssh で読めるかを確かめる
@@ -130,8 +132,8 @@ flowchart TD
 
 ### 決定 5: 環境の値に負けないよう、`ProxyCommand` の AWS のプロファイルとリージョンは配る側が固定する
 
-- **質問**: `ProxyCommand` が使う `aws` は、環境の `AWS_REGION` が `AWS_DEFAULT_REGION` に勝つため、コンテナの環境が別のリージョンを持つと `describe-instances` が 0 件になる。どこで固定するか
-- **選んだ案**: `devbase env init` で `AWS_PROFILE`・`AWS_REGION`・`AWS_DEFAULT_REGION` の値を入力させ（値は `[A-Za-z0-9._-]` だけ）、控えに保存する。値にまとめるとき、選んだ区画の各 `ProxyCommand <X>` を `ProxyCommand env AWS_PROFILE=<…> AWS_REGION=<…> AWS_DEFAULT_REGION=<…> <X>` に書き換える。固定した結果は区画の中に見えるので、`ssh -G` で確かめられる。固定の値が無い `ProxyCommand` を選ぶと「環境の値に負ける」警告を出す（止めない）
+- **質問**: `ProxyCommand` が呼ぶスクリプト（例: `agent-server-proxy`。Name タグからインスタンスを引く）は `aws ec2 describe-instances` を使う。この `aws` は、環境の `AWS_REGION` が `AWS_DEFAULT_REGION` に勝つため、コンテナの環境が別のリージョンを持つと `describe-instances` が 0 件になる。どこで固定するか
+- **選んだ案**: `devbase env init` で `AWS_PROFILE`・`AWS_REGION`・`AWS_DEFAULT_REGION` の値を入力させ（値は `[A-Za-z0-9._-]` だけ）、取り込みの選択に保存する。値にまとめるとき、選んだ区画の各 `ProxyCommand <X>` を `ProxyCommand env AWS_PROFILE=<…> AWS_REGION=<…> AWS_DEFAULT_REGION=<…> <X>` に書き換える。固定した結果は区画の中に見えるので、`ssh -G` で確かめられる。固定の値が無い `ProxyCommand` を選ぶと「環境の値に負ける」警告を出す（止めない）
 - 採らなかった案: 復元の側でコンテナの `AWS_REGION` を空にする（コンテナ全体の `aws` の振る舞いが変わり、同じコンテナの他の作業が別のリージョンへ向かなくなる）
 - 採らなかった案: スクリプトの中へ書く（スクリプトは手元と共通で、配る側が書き換えると手元のスクリプトと食い違う）
 - 採らなかった案: 固定を利用者の責任にする（実際に別の環境で `describe-instances` が 0 件になり、「動いているインスタンスが無い」と誤って返す事例が出た。警告だけでは誤りが残る）
@@ -151,20 +153,21 @@ flowchart TD
 
 - **働く範囲**: このリポジトリ（`lib/devbase/env/` と `containers/base/entrypoint.sh`）。`SSH_CONFIG_BASE64` を置いた利用者のコンテナにだけ効く
 - **プロジェクトごとに違うもの**: 置き場の層（チーム・個人・プロジェクト）で受ける。引数と設定は足さない
-- **当たるモード**: `standard`
+- **当たるモード**: `standard`（NDF の工程のモード。新しい入口と起動の処理を足す機能追加）
 
 共有ボリュームの `~/.ssh` へは書かないが、コンテナの種類ごとの結果を並べる。
 
 | コンテナ | 復元 | 共通ボリュームの `~/.ssh` | 片付け |
 | --- | --- | --- | --- |
-| 作り直したもの（新しい entrypoint） | 自分の層へ復元する | 読むだけで、書かない | 値が無いとき、控えの一覧のものだけを消す |
+| 作り直したもの（新しい entrypoint） | 自分の層へ復元する | 読むだけで、書かない | 値が無いとき、置いたコマンドの一覧のものだけを消す |
 | 作り直していないもの（古い entrypoint の base） | しない（`SSH_CONFIG_BASE64` は無視される） | 今のまま | しない |
 | プロジェクトが `/etc/ssh` や `/usr/local/bin` へ自分でマウントを付けたもの | マウント点のパスは置かず、警告して続ける | 今のまま | マウント点のパスは消さない |
 | プロジェクトが手元の `~/.ssh` を `~/.ssh` へ付けたもの | 影響しない（`~/.ssh` を使わない）。付けた手元の config の指定が先に効く | 付けた先のまま | しない |
 | 別グループのコンテナ | そのグループの値だけを復元する。互いの層は別 | どちらも書かない | 自分の層だけ |
 
-- 書きかけ・同じファイルを触る別の変更: `containers/base/entrypoint.sh` と `lib/devbase/commands/env.py` は他の変更と同じファイルを触る。
-- 壊れうる箇所: 配布された区画が他の接続先の指定を変えること（`Host` は選んだものだけで、`Host *` は選べない）。`devbase up` を打つ前でも、base を建て直すまでは効かない。
+- 手で共通ボリュームへ写した利用者: 手置きの設定は配布された設定より先に効く。同じ接続先を両方に持つと、手置きの区画が固定の AWS 環境に勝つ。利用者向けの文書で、配布した後は手置きの区画を消すよう案内する（検知して警告する処理は作らない）
+- 同じファイルを触る別の変更: `containers/base/entrypoint.sh` と `lib/devbase/commands/env.py` は他の変更と同じファイルを触る
+- 壊れうる箇所: 配布された区画が他の接続先の指定を変えること（`Host` は選んだものだけで、`Host *` は選べない）。base を建て直す前の古い entrypoint のコンテナは値を無視するので、`devbase up` を打っても接続先は増えない（利用者向けの文書で案内する）。
 
 ### 代表のリポジトリでの振る舞い
 
@@ -188,12 +191,12 @@ flowchart TD
 | 1. 値にまとまる | 選んだ `Host` の区画とスクリプトだけが tar に入り、`Host *` は入らない | 選ばない区画も入れると落ちる |
 | 2. 復元して使える | 一時のディレクトリへ復元した config が `ssh -G` で `hostname`・`ProxyCommand` を返す | 復元先を取り違えると落ちる |
 | 3・4. 共通ボリュームへ書かない | 復元の前後で、`~/.ssh` に見立てたディレクトリの中身と更新時刻が同じ。2 つのグループの値で別々の層へ復元し、互いの `ssh -G` に相手が現れない | 復元が `~/.ssh` へ書くと落ちる |
-| 5. 管理外の同名を上書きしない | 控えに無い同名のコマンドが残り、警告が出る | 控えを見ずに上書きすると落ちる |
+| 5. 管理外の同名を上書きしない | 置いたコマンドの一覧に無い同名のコマンドが残り、警告が出る | 一覧を見ずに上書きすると落ちる |
 | 6. 読めない設定は置かない | `UseKeychain` を含む値で何も置かれず、警告し、終了コード 0 | 検査を省くと落ちる |
 | 7. 秘密鍵を拒む | 値にまとめる側が `PRIVATE KEY` を持つファイルを拒み、復元の側が同じメンバーを置かない | どちらかの検査を外すと落ちる |
 | 8・9. 環境の値に負けない | 環境に別の `AWS_REGION` を入れて、置いた `ProxyCommand`（環境を表示する偽のスクリプト）が固定の値を見る。固定の値が無い区画で警告が出る | 固定を足さないと落ちる |
 | 10. 道具が無い警告 | `PATH` に無いコマンドで警告が出る。絶対パスは警告しない | 警告を出さないと落ちる |
-| 11. 値が無い | 値が無いとき、控えの一覧のものだけが消え、管理外のものは残る | 一覧外も消すと落ちる |
+| 11. 値が無い | 値が無いとき、置いたコマンドの一覧のものだけが消え、管理外のものは残る | 一覧外も消すと落ちる |
 | 12・13. 上限・形・マウント | 64 KiB 超・不正な tar・マウント点で、置かず、終了コード 0 | 失敗で終了コードが非 0 になると落ちる |
 
 ## どこを変えるか
@@ -204,7 +207,7 @@ flowchart TD
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #552 | 実装する | — | `lib/devbase/env/ssh_config.py`、`lib/devbase/env/collectors/ssh.py`、`lib/devbase/env/keys.py`、`lib/devbase/commands/env.py`、`containers/base/entrypoint.sh`、`tests/env/test_ssh_config.py`、`tests/containers/test_entrypoint_ssh_config.py`、`docs/user/environment-variables.md`、`CHANGELOG.md` |
+| #552 | 実装する | — | `lib/devbase/env/ssh_config.py`、`lib/devbase/env/collectors/ssh.py`、`lib/devbase/env/keys.py`、`lib/devbase/commands/env.py`、`containers/base/entrypoint.sh`、`tests/env/test_ssh_config.py`、`tests/containers/test_entrypoint_ssh_config.py`、`docs/user/environment-variables.md`、`docs/glossary.md`、`docs/glossary/glossary.json`、`CHANGELOG.md` |
 
 ## 外部の調査
 
@@ -230,7 +233,7 @@ flowchart TD
 
 | 対象 | 試した手段 | 結果と理由 |
 | --- | --- | --- |
-| 実機の `ssh <接続先>` の通し | 試していない | base の建て直しと実際の利用者の環境の `devbase up`（P3）が要るため、実装の後の実機の確認で分かる |
+| 実機の `ssh <接続先>` の通し | 試していない | base の建て直しと実際の利用者の環境の `devbase up`（P3。実環境での `up` に人の承認が要る操作）が要るため、実装の後の実機の確認で分かる |
 
 調べた量: 候補 2 件・取得の試み 3 回。
 

@@ -1,6 +1,6 @@
 # #552: ssh の設定の配布（`SSH_CONFIG_BASE64`）
 
-受け入れ条件のハッシュ値: #552=4e1c1d6b8b28
+受け入れ条件のハッシュ値: #552=f1fc84dbec36
 
 ## 関連リンク
 
@@ -15,7 +15,7 @@
 | `lib/devbase/env/ssh_config.py`（新設） | `Host` の区画の取り出し・固定の AWS 環境・秘密鍵の拒否・値の組み立て |
 | `lib/devbase/env/collectors/ssh.py`（新設） | `env init` / `sync` の取り込み |
 | `lib/devbase/env/keys.py` | `SSH_CONFIG_BASE64` |
-| `lib/devbase/commands/env.py` | `sync` が `ssh` の控えを読む |
+| `lib/devbase/commands/env.py` | `sync` が `ssh` の取り込みの選択を読む |
 | `containers/base/entrypoint.sh` | `devbase_setup_ssh_config`・`devbase_ssh_install_file` |
 | `tests/env/test_ssh_config.py`（新設）・`tests/containers/test_entrypoint_ssh_config.py`（新設） | 設計書のテスト設計の行 |
 | `docs/user/environment-variables.md`・`CHANGELOG.md` | 利用者向けの説明と `[Unreleased]` |

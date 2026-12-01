@@ -23,7 +23,7 @@ tests/containers/test_entrypoint_ssh_config.py *
 | `lib/devbase/env/collectors/ssh.py` | 新設 | 手元の設定から選び、値を置き場へ書く | `ssh_config`・`keys` | `COLLECTOR` | `collect`・`encode_selection` |
 | `containers/base/entrypoint.sh` | 変更 | 値を検査してコンテナの層へ復元する | `ssh`・`sudo`・`tar` | — | `devbase_setup_ssh_config`・`devbase_ssh_install_file` |
 | `lib/devbase/env/keys.py` | 変更 | 鍵の名前を足す | — | `keys` | `SSH_CONFIG_BASE64` |
-| `lib/devbase/commands/env.py` | 変更 | `sync` が `ssh` の控えを読んで書く | `collectors/ssh.py` | — | `_sync_credential_sources` |
+| `lib/devbase/commands/env.py` | 変更 | `sync` が `ssh` の取り込みの選択を読んで書く | `collectors/ssh.py` | — | `_sync_credential_sources` |
 
 ## 値の組み立て（`ssh_config.py`）
 
@@ -46,7 +46,7 @@ tests/containers/test_entrypoint_ssh_config.py *
   - 副作用: 無い
 - `pin_aws_env`
   - 事前条件: `aws_env` のキーは `AWS_PROFILE`・`AWS_REGION`・`AWS_DEFAULT_REGION` で、値は `[A-Za-z0-9._-]+`
-  - 事後条件: 書き換えた `ProxyCommand` の先頭が `env` と固定の値になる。すでに先頭が `env AWS_` の行は二重にしない
+  - 事後条件: 書き換えた `ProxyCommand` の先頭が `env` と固定の値になる。先頭が `env` の行は、その引数の先頭へ、書かれていないキーの固定の値だけを足す
   - 副作用: 無い
 
 ### 異常系の処理
@@ -55,7 +55,7 @@ tests/containers/test_entrypoint_ssh_config.py *
 | --- | --- | --- | --- | --- | --- | --- |
 | `extract_blocks` | 選んだ行が手元に無い | 手元の設定を直した | 2 つ目の値 | 呼び出し元へ返す | 呼び出し元が名前を挙げて書き込みを止める | 置き場は変えない。再実行可 |
 | `pin_aws_env` | 値に不正な文字 | 入力の誤り | 事前条件の検査 | `ValueError` | 入力をやり直させる | 再実行可 |
-| `pack_value` | 64 KiB 超 | 区画やスクリプトが大きい | 組み立ての後 | `ValueError` | 「値が大きすぎます（上限 65536）」 | 置き場は変えない。再実行可 |
+| `pack_value` | base64 の値が 65536 文字超 | 区画やスクリプトが大きい | 組み立ての後 | `ValueError` | 「値が大きすぎます（上限 65536 文字）」 | 置き場は変えない。再実行可 |
 | `pack_value` | 秘密鍵 | 選んだスクリプトの本文 | `is_private_key` | `ValueError` | 「秘密鍵は配りません: <名前>」 | 置き場は変えない。再実行可 |
 
 ### 単体テストの観点
@@ -90,13 +90,13 @@ tests/containers/test_entrypoint_ssh_config.py *
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `collect` | `lib/devbase/env/collectors/ssh.py` | 新設 | `(env_file, *, host) -> None` | `env init` の取り込み。`~/.ssh/config` の `Host` の行を選ばせ、スクリプトと固定の値を尋ね、控えと `SSH_CONFIG_BASE64` を書く（`host_import` の方針に従う） |
-| `encode_selection` | 同上 | 新設 | `(selection: dict) -> Optional[str]` | `sync` が控えの選択から値を作る。作れなければ `None`（書き込みを見送る） |
+| `collect` | `lib/devbase/env/collectors/ssh.py` | 新設 | `(env_file, *, host) -> None`（`host` は取り込みの方針を持つ `devbase.env.host_import.HostImport`） | `env init` の取り込み。`~/.ssh/config` の `Host` の行を選ばせ、スクリプトと固定の値を尋ね、控えと `SSH_CONFIG_BASE64` を書く（`host_import` の方針に従う） |
+| `encode_selection` | 同上 | 新設 | `(selection: dict) -> Optional[str]` | `sync` が取り込みの選択から値を作る。作れなければ `None`（書き込みを見送る） |
 
 - `collect`
   - 事前条件: 手元に `~/.ssh/config` がある
-  - 事後条件: 控えの `ssh` の項目（`type: ssh_blocks`・`hosts`・`scripts`・`aws_env`）が書かれる
-  - 副作用: `.env.sources.yml` と置き場へ書く
+  - 事後条件: 取り込みの選択の `ssh` の項目（`type: ssh_blocks`・`hosts`・`scripts`・`aws_env`）が書かれる
+  - 副作用: `.env.sources.yml`（取り込みの選択）と置き場へ書く
 
 ### 異常系の処理
 
@@ -109,8 +109,8 @@ tests/containers/test_entrypoint_ssh_config.py *
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `encode_selection` | 控えから値を作り、`pin_aws_env` の結果が入る | 固定の値が無い（警告） | 行が無い・秘密鍵・上限超過で `None`、置き場を変えない |
-| `collect` | 選んだ内容が控えと置き場に入る | `Host` が 0 件 | 手元の設定が無い |
+| `encode_selection` | 取り込みの選択から値を作り、`pin_aws_env` の結果が入る | 固定の値が無い（警告） | 行が無い・秘密鍵・上限超過で `None`、置き場を変えない |
+| `collect` | 選んだ内容が取り込みの選択と置き場に入る | `Host` が 0 件 | 手元の設定が無い |
 
 ## 復元（`entrypoint.sh`）
 
@@ -120,22 +120,22 @@ tests/containers/test_entrypoint_ssh_config.py *
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `devbase_setup_ssh_config` | `containers/base/entrypoint.sh` | 新設 | `devbase_setup_ssh_config [conf_dir] [bin_dir]`（既定は `/etc/ssh/ssh_config.d` と `/usr/local/bin`。テストが一時のディレクトリを渡す） | `SSH_CONFIG_BASE64` を検査して復元する。無ければ控えの一覧のものを消す。常に 0 を返す |
+| `devbase_setup_ssh_config` | `containers/base/entrypoint.sh` | 新設 | `devbase_setup_ssh_config [conf_dir] [bin_dir]`（既定は `/etc/ssh/ssh_config.d` と `/usr/local/bin`。テストが一時のディレクトリを渡す） | `SSH_CONFIG_BASE64` を検査して復元する。無ければ置いたコマンドの一覧のものを消す。常に 0 を返す |
 | `devbase_ssh_install_file` | 同上 | 新設 | `devbase_ssh_install_file <元> <先> <権限>` | `sudo install` で置く。`sudo` が無い・失敗なら、親のディレクトリが書けるときだけ `install` で置く。失敗は 1 を返す（呼び出し側が警告にする） |
 
 - `devbase_setup_ssh_config`
   - 事前条件: `SSH_CONFIG_BASE64` が空でも呼んでよい
-  - 事後条件: 置いたものはすべて控えの一覧（`50-devbase.bin.list`）にあるか、`50-devbase.conf` である。`~/.ssh` と共通ボリュームには何も書かない
+  - 事後条件: 置いたものはすべて置いたコマンドの一覧（`50-devbase.bin.list`）にあるか、`50-devbase.conf` である。`~/.ssh` と共通ボリュームには何も書かない
   - 副作用: `sudo install`・`sudo rm`・`ssh -G`・`tar`
 
 ### 異常系の処理
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `devbase_setup_ssh_config` | base64・tar が読めない・64 KiB 超 | 値の破損 | 展開の前（長さ）・展開 | 既定値で続ける（何も置かない） | `Warning: SSH_CONFIG_BASE64 を読めない（<理由>）`。0 | 一時ディレクトリを消す。次の起動で再実行 |
+| `devbase_setup_ssh_config` | base64・tar が読めない・64 KiB 超 | 値の破損 | 展開の前（長さ 65536 文字）・展開（展開後 256 KiB・メンバー 32 個） | 既定値で続ける（何も置かない） | `Warning: SSH_CONFIG_BASE64 を読めない（<理由>）`。0 | 一時ディレクトリを消す。次の起動で再実行 |
 | 同上 | 不正なメンバー・秘密鍵 | 値の作り手の誤り | メンバーの検査 | そのメンバーだけ置かない | `Warning: 置かないメンバー: <名前>`。0 | 同上 |
 | 同上 | `ssh -G -F` が非 0 | `UseKeychain` など | 置く前 | config を置かない（スクリプトは置く） | `Warning: ssh の設定を読めないため置きません`。0 | 前の起動の config が残っていれば消す |
-| 同上 | 管理外の同名のコマンド | 利用者が置いた | 置く前（控えの一覧に無く存在する） | そのスクリプトだけ置かない | `Warning: <名前> は devbase が置いたものでないため置きません`。0 | — |
+| 同上 | 管理外の同名のコマンド | 利用者が置いた | 置く前（置いたコマンドの一覧に無く存在する） | そのスクリプトだけ置かない | `Warning: <名前> は devbase が置いたものでないため置きません`。0 | — |
 | 同上 | 置き先がマウント点 | プロジェクトのマウント | `mountpoint -q` | 置かない・消さない | `Warning: <パス> はマウント点のため置きません`。0 | — |
 | `devbase_ssh_install_file` | `sudo` が無い・失敗 | 権限 | `install` の終了コード | 1 を返す | 呼び出し側の警告。0 | — |
 | `devbase_setup_ssh_config` | `ProxyCommand` の先頭が `PATH` に無い | 道具が無い | 置いた後の `command -v` | 警告だけ | `Warning: ProxyCommand の <コマンド> が PATH にありません`。0 | — |
@@ -144,10 +144,10 @@ tests/containers/test_entrypoint_ssh_config.py *
 
 | 関数 | 条件の組み合わせ | 結果 |
 | --- | --- | --- |
-| `devbase_setup_ssh_config` | 値が無い・控えの一覧がある | 一覧のコマンドと `50-devbase.conf`・一覧を消す（マウント点は消さない） |
+| `devbase_setup_ssh_config` | 値が無い・置いたコマンドの一覧がある | 一覧のコマンドと `50-devbase.conf`・一覧を消す（マウント点は消さない） |
 | 同上 | 値が無い・一覧が無い | 何もしない（今の起動と同じ） |
 | 同上 | 値がある・検査を通る | 前の起動の一覧のうち今回の値に無いコマンドを消し、`config` と `bin/*` を置き、一覧を書き直す |
-| 同上 | 値がある・config が検査に落ちる | config は置かず（前のものは消す）、スクリプトの扱いは上の行と同じ |
+| 同上 | 値がある・config が検査に落ちる | config は置かず（前のものは消す）、スクリプトは通常どおり置く |
 
 ### 並行と排他
 
