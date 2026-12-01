@@ -124,7 +124,14 @@ flowchart TD
 ### 決定 4: 壊れた設定でコンテナの ssh を止めないよう、選ぶ単位を `Host` の区画にし、置く前に ssh で読めるかを確かめる
 
 - **質問**: 手元の config を丸ごと渡すか、区画を選ぶか。読めない設定をどう扱うか
-- **選んだ案**: `Host` の行を選んで区画だけを渡す（`Match`・`Include`・`Host *` は選ばない）。復元の前に `ssh -G -F <一時のファイル> devbase-check` で読めるかを確かめ、終了コードが 0 でなければ置かない。さらに復元の側は、値の作り手を信用せず、config の行を検査する。許す指示語は `Host`・`HostName`・`User`・`Port`・`IdentityFile`・`IdentitiesOnly`・`ProxyCommand`・`ProxyJump`・`ServerAliveInterval`・`ServerAliveCountMax`・`StrictHostKeyChecking`・`UserKnownHostsFile` とし、これ以外の指示語を含む config は置かない。許可リストにある指示語でも、`Host *` と、`*`・`?`・`!` を含む `Host` のパターン、`Match`・`Include`・`LocalCommand`・`PermitLocalCommand` は拒む。これは値を作る側の選択（上の「選ばない」）とは別に、復元の側で同じ規則を持つ（決定 3 の秘密鍵と同じ考え方）。`ProxyCommand` は特定の `Host` に対してだけ効くので許す。手元で実測した例: macOS 向けの指定 `UseKeychain yes` を含む config は、base の ssh で終了コード 255 になり、そのまま `/etc/ssh/ssh_config.d` へ置くとコンテナのすべての ssh（git の ssh を含む）が止まる。存在しない `Include` は終了コード 0
+- **選んだ案**: `Host` の行を選んで区画だけを渡す（`Match`・`Include`・`Host *` は選ばない）。復元の前に、次の 2 つで置いてよい config かを確かめる
+  - 読めるかの確認: `ssh -G -F <一時のファイル> devbase-check` を打ち、終了コードが 0 でなければ置かない
+  - 復元の側の行の検査: 復元の側は、値の作り手を信用せず、config の行を許可リストで検査する。これは値を作る側の選択（上の「選ばない」）とは別に、復元の側で同じ規則を持つもので、決定 3 の秘密鍵と同じ考え方である
+    - 許す指示語は `Host`・`HostName`・`User`・`Port`・`IdentityFile`・`IdentitiesOnly`・`ProxyCommand`・`ProxyJump`・`ServerAliveInterval`・`ServerAliveCountMax`・`StrictHostKeyChecking`・`UserKnownHostsFile` とし、これ以外の指示語を含む config は置かない
+    - 許可リストにある `Host` でも、`Host *` と、`*`・`?`・`!` を含むパターンは拒む
+    - 許可リストに無い `Match`・`Include`・`LocalCommand`・`PermitLocalCommand` も、同じ規則で拒む
+    - `ProxyCommand` は特定の `Host` に対してだけ効くので許す
+  - 手元で実測した例: macOS 向けの指定 `UseKeychain yes` を含む config は、base の ssh で終了コード 255 になり、そのまま `/etc/ssh/ssh_config.d` へ置くとコンテナのすべての ssh（git の ssh を含む）が止まる。存在しない `Include` は終了コード 0 になる（`ssh -G` の確認では弾けない）
 - 採らなかった案: config を丸ごと渡す（`UseKeychain` などの手元だけの指定で、コンテナの ssh が止まる。`Host *` が全接続先へ効く）
 - 採らなかった案: 検査せずに置く（上のとおり、壊れた区画 1 つで全 ssh が止まる）
 - **代償**: `Host *` に書いた共通の指定は配れない。`Match exec` を含む設定は選べない。許可リストに無い指示語（たとえば `ForwardAgent` や `Compression`）を使う区画は復元の側で拒まれるので、必要になったら許可リストへ足す
