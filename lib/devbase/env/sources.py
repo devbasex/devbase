@@ -116,6 +116,10 @@ class SourcesManager:
             if payload.unknown or not (source or {}).get('profiles'):
                 return None
             return payload.digest()
+        if source_type == 'ssh_blocks':
+            # ssh の設定の取り込みの選択 (#552): 選んだ区画と同梱のスクリプトの中身のハッシュ
+            from devbase.env.collectors import ssh
+            return ssh.selection_digest(source or {})
         if source_type == 'tar_base64' and files:
             # ディレクトリ内の複数ファイル
             first_file = Path(files[0]).expanduser()

@@ -111,8 +111,8 @@ up の後に VS Code で dev コンテナを開く（docs/specifications/editor-
 | 利用者の識別子 | — | secrets/backend.yml の openbao.user。サーバの entity 名と同じ値にし、個人単位の置き場のパスに使う | — | — | `docs/specifications/secret-backend.md` |
 | コンテナから見た接続先 | — | dev コンテナへ BAO_ADDR として渡す OpenBao の接続先。openbao.url が http の loopback でローカル扱いのときはホストを host.docker.internal に置き換えた値、それ以外（https を含む）は openbao.url のまま | — | — | `docs/specifications/secret-backend.md` |
 | 管理する人 | — | 利用者の OpenBao サーバで、マウント・AppRole・ポリシー・entity を作る人。個人の形では利用者本人 | — | — | `docs/specifications/secret-backend.md` |
-| 配布された ssh の設定 | — | SSH_CONFIG_BASE64 から復元され、コンテナの層（/etc/ssh/ssh_config.d と /usr/local/bin）に置かれる Host の区画とスクリプト。共通ボリュームの ~/.ssh には置かない | — | — | `issues/issue-552-design.md` |
-| 固定の AWS 環境 | — | 配る側が ProxyCommand の先頭へ足す AWS_PROFILE・AWS_REGION・AWS_DEFAULT_REGION の指定。コンテナの環境の値に負けないための固定 | — | — | `issues/issue-552-design.md` |
+| 配布された ssh の設定 | — | SSH_CONFIG_BASE64 から復元され、コンテナの層（/etc/ssh/ssh_config.d と /usr/local/bin）に置かれる Host の区画とスクリプト。共通ボリュームの ~/.ssh には置かない | — | — | `docs/specifications/ssh-config-distribution.md` |
+| 固定の AWS 環境 | — | 配る側が ProxyCommand の先頭へ足す AWS_PROFILE・AWS_REGION・AWS_DEFAULT_REGION の指定。コンテナの環境の値に負けないための固定 | — | — | `docs/specifications/ssh-config-distribution.md` |
 
 ## スナップショット（`snapshot`）
 
