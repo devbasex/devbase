@@ -13,12 +13,26 @@
         "needs": [],
         "paths": [
           "tests"
+        ],
+        "ci_jobs": [
+          "ci.yml#pytest"
         ]
       }
-    ]
+    ],
+    "ci": {
+      "only": true,
+      "check": "Pytest"
+    }
   },
   "ci": {
-    "required_checks": []
+    "required_checks": [
+      "Python syntax check (3.10)",
+      "Python syntax check (3.11)",
+      "Python syntax check (3.12)",
+      "Ruff lint",
+      "ShellCheck",
+      "Pytest"
+    ]
   },
   "materials": {
     "unknown": "回答が無い"
