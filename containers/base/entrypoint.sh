@@ -892,7 +892,7 @@ devbase_notice_dind_removed() {
 # 置き先は /etc/ssh/ssh_config.d/50-devbase.conf と /usr/local/bin で、どちらもコンテナの層である。
 # 共通ボリュームの ~/.ssh へは書かない (グループをまたぐため)。値の作り手を信用せず、
 # 名前・形・秘密鍵・指示語を検査する。どの失敗でも警告して 0 を返し、起動を止めない。
-# 詳細は issues/issue-552-design-detail.md の「復元」。
+# 仕様は docs/specifications/ssh-config-distribution.md の「復元の流れ」。
 
 DEVBASE_SSH_MAX_VALUE=65536
 DEVBASE_SSH_MAX_EXPANDED=262144
