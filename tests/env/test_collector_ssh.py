@@ -11,7 +11,7 @@ from devbase.env.collectors import ssh
 from devbase.env.host_import import HostImport, ImportPolicy
 
 CONFIG = """\
-Host agent-server-ohama-1
+Host agent-server-1
     HostName i-0abc
     User ubuntu
     ProxyCommand agent-server-proxy %h
@@ -32,7 +32,7 @@ def home(tmp_path, monkeypatch):
 
 
 def selection(home, **kw):
-    base = {'hosts': ['Host agent-server-ohama-1'], 'scripts': [str(home / '.ssh/agent-server-proxy')],
+    base = {'hosts': ['Host agent-server-1'], 'scripts': [str(home / '.ssh/agent-server-proxy')],
             'aws_env': {'AWS_PROFILE': 'with', 'AWS_REGION': 'ap-northeast-1'}}
     base.update(kw)
     return base
@@ -93,7 +93,7 @@ def test_collect_writes_value_and_records_selection(home, monkeypatch):
 
     assert keys.SSH_CONFIG_BASE64 in written
     recorded = host.selections['ssh']
-    assert recorded['hosts'] == ['Host agent-server-ohama-1']
+    assert recorded['hosts'] == ['Host agent-server-1']
     assert recorded['aws_env'] == {'AWS_PROFILE': 'with', 'AWS_REGION': 'ap-northeast-1'}
     assert EnvFile  # import 確認
 

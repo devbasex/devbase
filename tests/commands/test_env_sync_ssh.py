@@ -18,7 +18,7 @@ from devbase.env.sources import SourcesManager
 GLOBEX = 'team/globex/global'
 
 CONFIG = """\
-Host agent-server-ohama-1
+Host agent-server-1
     HostName i-0abc
     ProxyCommand agent-server-proxy %h
 
