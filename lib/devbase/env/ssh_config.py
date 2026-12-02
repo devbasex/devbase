@@ -169,6 +169,11 @@ def pack_value(config: str, scripts: Dict[str, bytes]) -> str:
             raise ValueError(f"秘密鍵は配りません: {name}")
         members[f"bin/{name}"] = (data, 0o755)
 
+    if len(members) > MAX_MEMBERS:
+        raise ValueError(f"メンバーが多すぎます（上限 {MAX_MEMBERS}）")
+    if sum(len(d) for d, _ in members.values()) > MAX_EXPANDED_BYTES:
+        raise ValueError(f"展開後が大きすぎます（上限 {MAX_EXPANDED_BYTES} バイト）")
+
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
         for name, (data, mode) in members.items():

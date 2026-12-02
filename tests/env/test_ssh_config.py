@@ -149,6 +149,20 @@ class TestPackValue:
             sc.pack_value("", {name: b"x"})
 
 
+class TestPackValueLimits:
+    def test_members_boundary(self):
+        ok = {f"f{i}": b"x" for i in range(sc.MAX_MEMBERS - 1)}
+        sc.unpack_check(sc.pack_value("", ok))
+        ok["extra"] = b"x"
+        with pytest.raises(ValueError):
+            sc.pack_value("", ok)
+
+    def test_expanded_boundary(self):
+        sc.unpack_check(sc.pack_value("", {"a": b"0" * sc.MAX_EXPANDED_BYTES}))
+        with pytest.raises(ValueError):
+            sc.pack_value("", {"a": b"0" * (sc.MAX_EXPANDED_BYTES + 1)})
+
+
 class TestUnpackCheck:
     def test_メンバー数0(self):
         assert sc.unpack_check(_tar([])) == {}
