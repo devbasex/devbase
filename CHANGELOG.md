@@ -5,6 +5,9 @@
 ## [Unreleased]
 
 ### Added
+- **`devbase list` から、停止中のプロジェクトの設定を変更できるようにしました。** 「プロジェクト設定変更」で、
+  `project.yml` のリポジトリ・既定値・`open_editor`・`work_dir`、アカウントグループの宣言、`project.local.yml` の
+  `docker` 節を書き換えます。コメントと並び順を残し、検証に通らない値は書きません。
 - **手元の ssh の設定（`~/.ssh/config`）に足した接続先を、dev コンテナの ssh で使えるようにしました（#552）。**
   `devbase env init` が `Host` の行と、`ProxyCommand` が呼ぶスクリプトを選ばせ、`devbase env sync` が機密の置き場の
   `SSH_CONFIG_BASE64` へ書きます。コンテナの起動のたびに、そのコンテナ自身の層（`/etc/ssh/ssh_config.d/50-devbase.conf` と
@@ -31,6 +34,11 @@
   `DEVBASE_SKIP_USERNS=1` を付けて `install.sh` か `init` を打ちます。確かめる・戻すコマンドとして `devbase userns status` / `apply` / `revert` を
   足しました。macOS など VM の中でコンテナが動く端末では、VM の値を読んで変え方の案内だけを出します。ホストの設定だけでは
   codex のサンドボックスは動きません（Docker の既定の seccomp も止めます。#534）。
+
+### Changed
+- **`devbase list` で停止中のプロジェクトを選んだとき、すぐに起動せず操作メニューを出すようにしました。**
+  「起動」「スケール変更」「再ビルド」「プロジェクト設定変更」から選びます。先頭が「起動」なので、これまでの Enter 1 回の
+  起動は Enter 2 回になります。停止中の「スケール変更」は `project.yml` の `scale` だけを書き換え、起動しません。
 
 ### Fixed
 - **VS Code の窓を再接続（Reload Window など）した後に、tmux の中の Claude Code で文字を選んでコピーすると固まる
