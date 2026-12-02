@@ -88,7 +88,7 @@ def _pin_command(command: str, aws_env: Dict[str, str]) -> Tuple[str, set]:
             i += 1
         add = [f"{k}={aws_env[k]}" for k in AWS_ENV_KEYS if k in aws_env and k not in present]
         new = " ".join(["env", *add, *words[1:]])
-        return new, present | {k for k in aws_env if k in AWS_ENV_KEYS}
+        return new, (present & set(AWS_ENV_KEYS)) | {k for k in aws_env if k in AWS_ENV_KEYS}
     add = [f"{k}={aws_env[k]}" for k in AWS_ENV_KEYS if k in aws_env]
     if not add:
         return command, set()

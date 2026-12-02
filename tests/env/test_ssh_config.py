@@ -103,6 +103,11 @@ class TestPinAwsEnv:
         assert out == cfg
         assert unpinned == ["Host a"]
 
+    def test_envの行でもAWS以外の指定だけなら固定が無い区画として返す(self):
+        cfg = "Host a\n  ProxyCommand env FOO=1 bar\nHost b\n  ProxyCommand env AWS_REGION=us-east-1 bar\n"
+        _, unpinned = sc.pin_aws_env(cfg, {})
+        assert unpinned == ["Host a"]
+
     def test_ProxyCommandの無い区画は返さない(self):
         _, unpinned = sc.pin_aws_env("Host b\n  HostName x\n", {})
         assert unpinned == []
