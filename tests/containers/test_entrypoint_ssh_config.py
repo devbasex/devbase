@@ -164,6 +164,9 @@ def test_受け入れ6_読めない設定は置かない_スクリプトは置�
     "Host a\n  ProxyCommand foo; id\n",
     "Host a\n  ProxyCommand foo $(id)\n",
     "Host a\n  ProxyCommand foo | cat\n",
+    "ProxyCommand foo\nHost a\n  User x\n",
+    "HostName evil.example\nHost a\n  User x\n",
+    "# c\n\nUser x\n",
 ])
 def test_受け入れ6b_危険な指示は置かない(env: Env, config: str) -> None:
     r = env.run(good_value(config=config))
@@ -227,6 +230,14 @@ def test_受け入れ11_値が無ければ一覧のものだけ消す(env: Env) 
     assert not (env.conf / "50-devbase.conf").exists()
     assert not (env.conf / "50-devbase.bin.list").exists()
     assert (env.bin / "mine").read_text() == "mine\n"
+
+
+def test_受け入れ11_configだけの値を外すとconfも消す(env: Env) -> None:
+    env.run(make_value({"config": GOOD_CONFIG.encode()}))
+    assert (env.conf / "50-devbase.conf").exists()
+    r = env.run(None)
+    assert "rc=0" in r.stdout
+    assert not (env.conf / "50-devbase.conf").exists()
 
 
 def test_受け入れ11_値も一覧も無ければ何もしない(env: Env) -> None:

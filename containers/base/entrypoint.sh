@@ -944,7 +944,7 @@ devbase_ssh_read_list() {
 
 # config の行を許可リストで検査する。拒む理由を 1 行出して 1 を返す。
 devbase_ssh_config_check() {
-    local file="$1" line key lkey rest word
+    local file="$1" line key lkey rest word seen_host=0
     while IFS= read -r line || [ -n "$line" ]; do
         line="${line#"${line%%[![:space:]]*}"}"
         case "$line" in ''|'#'*) continue ;; esac
@@ -952,8 +952,12 @@ devbase_ssh_config_check() {
         rest="${line#"$key"}"
         rest="${rest#"${rest%%[![:space:]=]*}"}"
         lkey=$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')
+        if [ "$lkey" != host ] && [ "$seen_host" = 0 ]; then
+            echo "最初の Host 行より前の指示語: ${key}"; return 1
+        fi
         case "$lkey" in
             host)
+                seen_host=1
                 set -f
                 for word in $rest; do
                     case "$word" in
@@ -1095,8 +1099,13 @@ devbase_setup_ssh_config() {
             for name in $prev; do
                 devbase_ssh_remove_file "${bin_dir}/${name}"
             done
-            devbase_ssh_remove_file "$conf"
             devbase_ssh_remove_file "$list"
+        fi
+        # 一覧が無くても（config だけの値）、自分のヘッダーを持つ conf は消す
+        if [ -f "$conf" ] && [ "$(head -n 1 "$conf" 2>/dev/null)" = "$DEVBASE_SSH_CONF_HEADER" ]; then
+            devbase_ssh_remove_file "$conf"
+        elif [ -f "$list" ]; then
+            devbase_ssh_remove_file "$conf"
         fi
         return 0
     fi
