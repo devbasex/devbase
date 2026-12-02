@@ -963,6 +963,7 @@ devbase_ssh_config_check() {
                 set +f
                 ;;
             proxycommand)
+                # 単一引用符の中の `$(` とバッククォートは、展開せず文字として照合する（SC2016 の警告は意図どおり）
                 # shellcheck disable=SC2016
                 case "$rest" in
                     *';'*|*'|'*|*'&'*|*'`'*|*'$('*|*'>'*|*'<'*)
