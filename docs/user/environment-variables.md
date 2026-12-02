@@ -223,6 +223,64 @@ devbase project up <name>
 | `SLACK_CHANNEL_ID` | チャンネル ID |
 | `SLACK_USER_MENTION` | ユーザーメンション |
 
+#### ssh -- ssh の設定の配布
+
+手元の `~/.ssh/config` に足した接続先（`Host` の区画）と、その `ProxyCommand` が呼ぶスクリプト
+（例: SSM 越しに繋ぐ `agent-server-proxy`）を、dev コンテナの ssh で使えるようにします。
+値を置いたアカウントグループのコンテナだけに届きます。
+
+| キー | 説明 |
+|------|------|
+| `SSH_CONFIG_BASE64` | 選んだ `Host` の区画（`config`）とスクリプト（`bin/<名前>`）を tar + gzip + Base64 エンコードした値 |
+
+ソースファイル: `~/.ssh/config`
+ソースタイプ: `ssh_blocks`（選んだ `Host` の行）
+
+##### 使い方
+
+1. `devbase env init` の「ssh の設定」で、`~/.ssh/config` の `Host` の行を番号で選びます（`all` で全部、空で取り込みません）。
+   続けて、同梱するスクリプトのパスと、`ProxyCommand` に固定する `AWS_PROFILE`・`AWS_REGION`・`AWS_DEFAULT_REGION` の値を入力します
+   （値に使える文字は `A-Z a-z 0-9 . _ -` です）。選んだ内容は `.env.sources.yml` の `ssh` の項目（取り込みの選択）に残ります
+2. 手元の設定やスクリプトを直したら、`devbase env sync` を打ちます。取り込みの選択から値を作り直し、
+   手元の内容が変わったときだけ置き場へ書き直します
+3. コンテナを作り直す（`devbase up`）と、起動のたびにコンテナ自身の層へ復元されます
+
+> **Note:** `containers/base/entrypoint.sh` に復元の処理が入ったため、この版へ上げた後は **base イメージの建て直しが要ります**
+> （`devbase up` だけでは反映されません）。建て直すまで、値を置いても復元されません。
+
+##### 復元の置き場所
+
+| 置くもの | 置き先 |
+|---|---|
+| 設定 | `/etc/ssh/ssh_config.d/50-devbase.conf`（先頭に「手で直さない」の注記を付けます） |
+| スクリプト | `/usr/local/bin/<名前>`（実行権限付き） |
+| 置いたスクリプトの一覧 | `/etc/ssh/ssh_config.d/50-devbase.bin.list`（ssh は読みません） |
+
+どれもコンテナの層で、ホームのボリュームにもグループのボリュームにも載りません。共通ボリュームの `~/.ssh` には書かないので、
+グループをまたいで効くことも、手で置いた `~/.ssh/config` を上書きすることもありません。ssh は `~/.ssh/config` を先に読むため、
+同じ指定を手で書くと、そちらが配布された指定に勝ちます。コンテナを作り直せば消え、次の起動で値から作り直されます。
+値が無くなると、起動のときに一覧にあるものを消します。
+
+##### 配る側が決めること・制限
+
+- **秘密鍵は配りません。** 本文に `PRIVATE KEY` の行を持つファイルと、名前が `id_` で始まるファイルは、値を作るときも復元のときも除かれます。
+  `IdentityFile` の指定は区画のまま通るので、鍵は手で `~/.ssh` へ置いてください
+- **スクリプトに秘密（トークンなど）を書かないでください。** 検査は鍵の形式だけを見ます。値は環境変数として渡るため、
+  コンテナの中の `docker inspect` や `/proc/1/environ` から読めます
+- **選べる区画:** `Host` の行です。`Host *` は選べません。`Match`・`Include` を含む設定は選べません
+- **使える指示語:** 復元の側が許可リストで検査し、`Host`・`HostName`・`User`・`Port`・`IdentityFile`・`IdentitiesOnly`・`ProxyCommand`・
+  `ProxyJump`・`ServerAliveInterval`・`ServerAliveCountMax`・`StrictHostKeyChecking`・`UserKnownHostsFile` だけを通します。
+  これ以外（`ForwardAgent` など）を含む設定は置かれません。`ProxyCommand` に `;`・`|`・`&`・`` ` ``・`$(`・`>`・`<` を含む行も置かれません
+- **macOS だけの指定**（`UseKeychain`）を含む区画は、コンテナの ssh が読めないため置かれません（`env sync` が警告します）。
+  置く前に `ssh -G` で読めるかを確かめ、読めなければ設定は置かずに警告して起動を続けます
+- **`ProxyCommand` の AWS 環境は配る側が固定します。** 選んだ区画の `ProxyCommand <X>` は
+  `ProxyCommand env AWS_PROFILE=… AWS_REGION=… AWS_DEFAULT_REGION=… <X>` に書き換わるので、コンテナの環境の `AWS_REGION` に負けません。
+  固定の値を入力しないと、`env sync` が「環境の値に負ける」と警告します（書き込みは止めません）
+- **大きさ:** 値（Base64 の文字列）は 65536 文字までです。復元の側は、展開後 256 KiB・メンバー 32 個までに制限します
+- **置かれないスクリプト:** `/usr/local/bin` に devbase が置いたのではない同名のコマンドがあるときと、`/usr/bin` など
+  PATH 上に同名の実行ファイル（`git`・`ssh`・`true` など）があるときは、そのスクリプトだけ置かずに警告します
+- どの失敗でも、コンテナの起動は止まりません（警告を出して次へ進みます）
+
 #### host -- ホスト接続情報 (SSH)
 
 コンテナからホストへ SSH してホスト側 GUI アプリ（例: Chrome をリモートデバッグモードで起動）を起動するワークフロー向けの設定です。`devbase env init` はホスト上で実行されるため、ホストのログインユーザー名を自動取得して既定値として提示します。

@@ -5,6 +5,14 @@
 ## [Unreleased]
 
 ### Added
+- **手元の ssh の設定（`~/.ssh/config`）に足した接続先を、dev コンテナの ssh で使えるようにしました（#552）。**
+  `devbase env init` が `Host` の行と、`ProxyCommand` が呼ぶスクリプトを選ばせ、`devbase env sync` が機密の置き場の
+  `SSH_CONFIG_BASE64` へ書きます。コンテナの起動のたびに、そのコンテナ自身の層（`/etc/ssh/ssh_config.d/50-devbase.conf` と
+  `/usr/local/bin`）へ復元するので、共通ボリュームの `~/.ssh` は変わらず、手で書いた `~/.ssh/config` が配布された指定に勝ちます。
+  **秘密鍵は配りません**（鍵は手で `~/.ssh` へ置きます）。`ProxyCommand` の `AWS_PROFILE`・`AWS_REGION`・`AWS_DEFAULT_REGION` は、
+  `env init` で入力した固定の値が `env` で足されます。復元の側は、許可リストにない指示語・`Host *`・コマンドの連結を含む設定と、
+  PATH 上の既存のコマンドと同名のスクリプトを置かず、警告して起動を続けます（[環境変数ガイド](docs/user/environment-variables.md#ssh----ssh-の設定の配布)）。
+  **`containers/base/entrypoint.sh` を変えたため、base イメージの建て直しが要ります。** 建て直すまでは、値を置いても復元されません。
 - **dev コンテナの中で、codex のサンドボックス（bubblewrap）など user namespace を作る道具が、プラグインが何も書かなくても
   動くようにしました（#534）。** devbase が生成する `.docker-compose.scale.yml` の dev のインスタンスへ
   `security_opt: [seccomp=unconfined, apparmor=unconfined]` を足します。**dev コンテナでは Docker の既定の seccomp と AppArmor の
