@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "issues": [
+    552
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "値の組み立ての部品を作る",
+      "files": [
+        "lib/devbase/env/ssh_config.py",
+        "tests/env/test_ssh_config.py"
+      ],
+      "lines": 300,
+      "criteria": [
+        "552:7",
+        "552:8",
+        "552:9",
+        "552:12"
+      ],
+      "after": []
+    },
+    {
+      "id": "T2",
+      "title": "手元の設定から選んで値を置き場へ書く",
+      "files": [
+        "lib/devbase/env/keys.py",
+        "lib/devbase/env/collectors/ssh.py",
+        "lib/devbase/commands/env.py"
+      ],
+      "lines": 160,
+      "criteria": [
+        "552:1"
+      ],
+      "after": [
+        "T1"
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "コンテナの起動で値を復元する",
+      "files": [
+        "containers/base/entrypoint.sh",
+        "tests/containers/test_entrypoint_ssh_config.py"
+      ],
+      "lines": 420,
+      "criteria": [
+        "552:2",
+        "552:3",
+        "552:4",
+        "552:5",
+        "552:6",
+        "552:7",
+        "552:8",
+        "552:10",
+        "552:11",
+        "552:12",
+        "552:13"
+      ],
+      "after": []
+    },
+    {
+      "id": "T4",
+      "title": "利用者向けの文書と変更履歴を書く",
+      "files": [
+        "docs/user/environment-variables.md",
+        "CHANGELOG.md"
+      ],
+      "lines": 60,
+      "criteria": [],
+      "after": [
+        "T2",
+        "T3"
+      ]
+    }
+  ],
+  "units": [
+    {
+      "name": "値の組み立て",
+      "tasks": [
+        "T1"
+      ],
+      "after": []
+    },
+    {
+      "name": "取り込み",
+      "tasks": [
+        "T2"
+      ],
+      "after": [
+        {
+          "unit": "値の組み立て",
+          "reason": "取り込みが値の組み立ての関数を呼ぶ"
+        }
+      ]
+    },
+    {
+      "name": "復元",
+      "tasks": [
+        "T3"
+      ],
+      "after": []
+    },
+    {
+      "name": "文書",
+      "tasks": [
+        "T4"
+      ],
+      "after": [
+        {
+          "unit": "取り込み",
+          "reason": "文書が取り込みの使い方を書く"
+        },
+        {
+          "unit": "復元",
+          "reason": "文書が復元の振る舞いを書く"
+        }
+      ]
+    }
+  ]
+}
