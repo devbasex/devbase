@@ -72,6 +72,39 @@ Docker Daemon が起動しているか確認してください。
 docker info
 ```
 
+### dev コンテナの中で codex のサンドボックス（bubblewrap）が user namespace を作れない
+
+**症状:**
+
+dev コンテナの中で `bwrap` や `unshare -Ur true` が `Operation not permitted` などで止まる。
+
+**原因と解決策:**
+
+Ubuntu 23.10 以降のホストの userns の制限（`kernel.apparmor_restrict_unprivileged_userns = 1`）が止めています。
+`devbase init` が外すはずですが、権限が得られなかった・`DEVBASE_SKIP_USERNS` で飛ばした・`/etc/sysctl.d` などで devbase のファイル（`60-devbase-userns.conf`）より名前の順で後に読まれるファイル（例 `99-hardening.conf`）が 1 を書いていて再起動で戻った（どのファイルかは `devbase userns status` の「ホスト」の行の括弧の中に出ます）、
+のいずれかで残っていることがあります。
+
+```bash
+devbase userns status   # ホスト・設定ファイル・コンテナが動くカーネルの値
+devbase userns apply    # 外す（sudo のパスワードを尋ねることがある）
+```
+
+ホストを 0 にしても、それだけでは codex のサンドボックスは動きません。Docker の既定の seccomp と AppArmor も、
+コンテナの中で user namespace を使う操作を止めるためです。コンテナの側の 2 つの制限は、devbase が dev コンテナの
+`security_opt` に `seccomp=unconfined` と `apparmor=unconfined` を自動で足して外します。
+
+1. ホストを 0 にした後、dev コンテナでの作業を保存してから、`devbase up` で作り直します。動いているコンテナには、
+   作り直すまでこの設定が効きません。`devbase up` は、そのプロジェクトの dev コンテナをすべて作り直します。
+2. それでも動かないときは、プラグインの `compose.yml` の dev サービスを確かめます。`security_opt` に `seccomp` か
+   `apparmor` が書かれていると、書かれた種類は devbase が足しません。dev サービスに `extends` がある場合は、
+   どちらも足しません。
+
+devbase が値を足す条件と、`compose.yml` への書き方は、
+[compose.yml ガイドラインの「8. dev サービスの security_opt」](../plugin-dev/compose-yml-guidelines.md#8-dev-サービスの-security_opt)
+にあります。
+
+macOS など、コンテナが VM の中で動く端末では、`status` が VM の値を出し、`apply` は変え方の案内だけを出します。
+
 ## 2. コンテナ関連
 
 ### コンテナが起動しない

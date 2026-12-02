@@ -45,6 +45,8 @@ devbase up が作る compose の生成物とプロファイル（docs/specificat
 | 打ち消し用のプロファイル名 | — | __devbase_none__（定数 NO_PROFILE）。devbase が子プロセスの COMPOSE_PROFILES へ入れて利用者の指定を無効にする | — | — | `docs/specifications/compose-profiles.md` |
 | 生成物 | — | devbase up がプロジェクト直下に作る .docker-compose.scale.yml | — | — | `docs/specifications/compose-profiles.md` |
 | 開発サービス名 | — | get_dev_service_name() が返す名前（DEV_SERVICE_NAME。未設定か空なら dev）。生成物では <開発サービス名>-1..-N へ複製される | — | — | `docs/specifications/compose-profiles.md` |
+| dev のインスタンス | — | 生成物の中で、開発サービス名のサービスをコンテナの数だけ複製した <開発サービス名>-1..-N。dev コンテナはこれから起動する | — | — | `docs/specifications/dev-security-opt.md` |
+| security_opt の種類 | — | security_opt の 1 項目の、最初の = より前の語（= が無ければ最初の : より前、どちらも無ければ項目そのもの）。seccomp・apparmor・no-new-privileges など | — | — | `docs/specifications/dev-security-opt.md` |
 
 ## エディタで開く（`editor`）
 
@@ -109,6 +111,8 @@ up の後に VS Code で dev コンテナを開く（docs/specifications/editor-
 | 利用者の識別子 | — | secrets/backend.yml の openbao.user。サーバの entity 名と同じ値にし、個人単位の置き場のパスに使う | — | — | `docs/specifications/secret-backend.md` |
 | コンテナから見た接続先 | — | dev コンテナへ BAO_ADDR として渡す OpenBao の接続先。openbao.url が http の loopback でローカル扱いのときはホストを host.docker.internal に置き換えた値、それ以外（https を含む）は openbao.url のまま | — | — | `docs/specifications/secret-backend.md` |
 | 管理する人 | — | 利用者の OpenBao サーバで、マウント・AppRole・ポリシー・entity を作る人。個人の形では利用者本人 | — | — | `docs/specifications/secret-backend.md` |
+| 配布された ssh の設定 | — | SSH_CONFIG_BASE64 から復元され、コンテナの層（/etc/ssh/ssh_config.d と /usr/local/bin）に置かれる Host の区画とスクリプト。共通ボリュームの ~/.ssh には置かない | — | — | `docs/specifications/ssh-config-distribution.md` |
+| 固定の AWS 環境 | — | 配る側が ProxyCommand の先頭へ足す AWS_PROFILE・AWS_REGION・AWS_DEFAULT_REGION の指定。コンテナの環境の値に負けないための固定 | — | — | `docs/specifications/ssh-config-distribution.md` |
 
 ## スナップショット（`snapshot`）
 
@@ -147,6 +151,8 @@ tmux-first / tmux-clean / tmux-session が扱うセッションとクライア�
 | --- | --- | --- | --- | --- | --- |
 | keeper | — | tmux-clean が必ず残すセッション。tmux の中なら今のセッション、外ならベース名に属するうち番号が最小のもの | — | — | `docs/specifications/base-shell-tests.md` |
 | 実行元のクライアント | — | tmux-first を起動した端末として扱うクライアント。tmux の「現在のクライアント」のうち、最終操作が 10 秒以内のものだけを認める | — | — | `docs/specifications/base-shell-tests.md` |
+| X の中継 | — | VS Code Dev Containers の vscode-server が、コンテナの中の /tmp/.X11-unix/X<番号> で待ち受け、接続を VS Code の窓を通して手元の X へ渡すもの。窓を再接続すると古い中継は応答しないまま残り、新しい中継は次の番号に作られる | — | — | `docs/specifications/tmux-display.md` |
+| 全体の環境 | — | tmux サーバーが持つ、すべてのセッションに共通の環境変数（show-environment -g）。サーバーを起動したときの環境をコピーして作り、ペインを作るときにセッション環境と合わせる | — | — | `docs/specifications/tmux-display.md` |
 
 ## 継続的インテグレーション（`ci`）
 
@@ -277,3 +283,14 @@ devbase up / scale がコンテナを起動して待ち、その後にホスト�
 | プラグインリポジトリ | — | 直下に registry.yml を持つ Git リポジトリ。収めたプラグインは 0 件でもよい。devbase plugin repo add で登録する | — | — | `docs/specifications/plugin-creation-flow.md` |
 | 作成フロー | — | リポジトリ・プラグイン・プロジェクトを足す一連の操作。権限の確認からマージ、手元への取り込み、登録までを含む | — | — | `docs/specifications/plugin-creation-flow.md` |
 | 作成の計画 | — | 作成フローが書き込みの前に確定する、作るもの・ファイル・マージ先の組 | — | — | `docs/specifications/plugin-creation-flow.md` |
+
+## ホストの userns の制限（`host-userns`）
+
+devbase init と devbase userns が扱う、ホストとコンテナが動くカーネルの user namespace の制限（docs/specifications/host-userns.md）
+
+| 語 | 識別子 | 意味 | 廃止した語 | 廃止した識別子 | 正本 |
+| --- | --- | --- | --- | --- | --- |
+| userns の制限 | — | kernel.apparmor_restrict_unprivileged_userns が 1 で、AppArmor のプロファイルを持たない特権の無いプロセスが user namespace を作れない状態 | — | — | `docs/specifications/host-userns.md` |
+| devbase の sysctl の設定ファイル | — | devbase が置く /etc/sysctl.d/60-devbase-userns.conf。1 行目の目印のコメント（# devbase: で始まる）で devbase が置いたものと見分ける | — | — | `docs/specifications/host-userns.md` |
+| 設定ファイルの上の値 | — | sysctl.d の読む順（ファイル名の辞書順で最後のものが勝つ）で、起動のときにキーへ入る値 | — | — | `docs/specifications/host-userns.md` |
+| コンテナが動くカーネル | — | dockerd が動くカーネル。Linux の native の dockerd ではホストと同じで、macOS や docker context の接続先では別である | — | — | `docs/specifications/host-userns.md` |

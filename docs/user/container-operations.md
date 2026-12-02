@@ -743,6 +743,23 @@ SH
 | `default-terminal` | `tmux-256color` | 端末種別の固定 |
 | `terminal-overrides` | `,xterm-256color:Tc` を追記 | VS Code の統合ターミナルへ 24bit 色を通す |
 | `terminal-features` | `,xterm-256color:hyperlinks` を追記 | OSC 8 のハイパーリンクを外側の端末へ渡す。宣言しないと tmux がリンクを捨て、Claude Code などが出す URL がクリックできない |
+| `update-environment` | 先頭の `DISPLAY` を `DEVBASE_NO_DISPLAY` に置き換える（2 つ目以降の既定はそのまま） | セッションを作る・attach する端末の `DISPLAY` を tmux の中へ写さない（下の「tmux の中の `DISPLAY`」） |
+| 全体の環境の `DISPLAY` | 消す（`set-environment -gu DISPLAY`） | tmux を起動した端末の `DISPLAY` を tmux の中へ引き継がない |
+
+### tmux の中の `DISPLAY`
+
+tmux の中のプロセス（ペインのシェルと、そこで起動した Claude Code など）には `DISPLAY` が渡りません。
+tmux の外の端末（VS Code の端末で直接）の `DISPLAY` はこれまでどおりです。
+
+VS Code Dev Containers は、コンテナの中に X の転送の中継を作り、端末に `DISPLAY` を渡します。窓を再接続する
+（Reload Window など）と、古い中継は応答しないまま残り、新しい窓は別の番号の中継を使います。tmux のサーバーと
+ペインは窓より長生きするので、tmux の中のプロセスは古い中継を指す `DISPLAY` を受け継ぎます。Claude Code は
+コピーのときに `DISPLAY` の X へつなぎ、応答しない中継を待ち続けて固まります（#547）。`DISPLAY` が無ければ、
+Claude Code は tmux 経由（OSC 52）でコピーし、手元のクリップボードに届きます。
+
+このため、tmux の中で起動した GUI のプログラム（画面を手元に出すもの）は、既定では画面を手元に表示できません。
+tmux の外の端末から起動すれば、これまでどおり表示できます。tmux の中で使いたい場合は、下の「個人設定で上書きする」の
+手順で戻します。
 
 ### 基本操作
 
@@ -780,12 +797,33 @@ tmux source-file ~/.tmux.conf   # 実行中のセッションを保ったまま�
 > オプションは即時に反映されます。ただし `history-limit` は新しく作る pane から適用され、既存の
 > pane は作成時の値を保持します。既存 pane にも効かせたい場合は、その pane を作り直してください。
 
+tmux の中へ `DISPLAY` を引き継ぐ形に戻すには、`~/.tmux.conf` に次の 1 行を書きます。
+
+```bash
+echo 'set -ga update-environment DISPLAY' >> ~/.tmux.conf
+tmux source-file ~/.tmux.conf
+```
+
+戻すと、セッションを作った端末と attach し直した端末の `DISPLAY` がセッションの環境に入り、その後に作るペインに
+渡ります。既にあるペインのシェルは、作ったときの `DISPLAY` のままです。窓を再接続した後にそのシェルで Claude Code を
+起動すると、コピーで固まることがあります。そのときは、起動する前にそのシェルで `unset DISPLAY` してください。
+
 > **Note:** `~/.tmux.conf` は永続化の対象外です（`/persistent/ai` へ symlink されるのは
 > `~/.claude` などの AI 設定のみ）。コンテナを作り直すと消えるため、残したい設定は
 > `~/share` 配下など永続領域へ置いてコピーしてください。
 
 > **Note:** `/etc/tmux.conf` はイメージに焼き込まれています。設定を変更した場合の反映には
 > `devbase container build` によるイメージの再ビルドと、コンテナの作り直しが必要です。
+
+> **Note:** 作り直す前のコンテナでは、`DISPLAY` を引き継がない既定がまだ効きません（`/etc/tmux.conf` が古いので、
+> `tmux source-file /etc/tmux.conf` でも変わりません）。それまで tmux の中の Claude Code のコピーで固まらないようにするには、
+> 次のどちらかを行います。
+>
+> - 自分のシェルで起動する Claude Code だけなら、起動する前にそのシェルで `unset DISPLAY` する
+> - シェルを通らずに起動する Claude Code（`tmux new-session '<コマンド>'` で直に起動するもの）も守るなら、
+>   `~/.tmux.conf` に `containers/base/tmux.conf` の末尾の 2 行（`set -g 'update-environment[0]' DEVBASE_NO_DISPLAY` と
+>   `set-environment -gu DISPLAY`）を書いて `tmux source-file ~/.tmux.conf` を打ち、既にあるセッションごとに
+>   `tmux set-environment -t <セッション> -u DISPLAY` を打つ。既にあるペインのシェルでは、引き続き `unset DISPLAY` してから起動する
 
 セッションが増えてしまったときの整理（`tmux-first` / `tmux-clean`）は
 [環境変数ガイド](environment-variables.md#tmux--screen-経由で使う場合) を参照してください。

@@ -524,7 +524,8 @@ def cmd_env_init(devbase_root: Path, reset: bool = False, group: Optional[str] =
     env_file.save()
 
     _update_source_metadata(devbase_root, env_file,
-                            aws_selection=host.selections.get('aws', _KEEP_SELECTION))
+                            aws_selection=host.selections.get('aws', _KEEP_SELECTION),
+                            ssh_selection=host.selections.get('ssh', _KEEP_SELECTION))
 
     logger.info("セットアップ完了: %s (%d変数)", env_file.path, env_file.count())
     return 0
@@ -799,13 +800,26 @@ def _sync_credential_sources(ctx: _SyncContext) -> None:
     _sync_source(ctx, 'git_credentials', 'Git認証', _encode_git,
                  env_key=keys.GIT_CREDENTIALS_BASE64)
 
+    _sync_ssh(ctx)
+
+
+def _sync_ssh(ctx: _SyncContext) -> None:
+    """ssh の設定を取り込みの選択から同期する (#552)。控えに項目が無ければ何もしない"""
+    from devbase.env.collectors import ssh
+
+    source = ctx.sources.get_source('ssh')
+    if not source or source.get('type') != ssh.SOURCE_TYPE:
+        return
+    _sync_source(ctx, 'ssh', 'ssh設定', lambda: ssh.encode_selection(source),
+                 env_key=keys.SSH_CONFIG_BASE64)
+
 
 def _report_sync_result(counts, sources) -> None:
     """``sync`` の結果を 1 行で知らせる"""
     if counts.updated > 0:
         logger.info("同期完了 (%d件更新)", counts.updated)
     elif (not counts.registered
-          and not any(sources.get_source(n) for n in ('aws', 'git_credentials', 'gcp'))):
+          and not any(sources.get_source(n) for n in ('aws', 'git_credentials', 'gcp', 'ssh'))):
         logger.info("ソース情報がありません。先に devbase env init を実行してください")
     else:
         logger.info("同期完了 (変更なし)")
@@ -1764,6 +1778,23 @@ def _record_aws_source(sources: SourcesManager, aws_selection) -> None:
                                keys.AWS_CONFIG_BASE64, h)
 
 
+def _record_ssh_source(sources: SourcesManager, ssh_selection) -> None:
+    """ssh の設定の取り込みの選択を控えに登録する (#552)。選択が無ければ今の項目のハッシュを更新する"""
+    from devbase.env.collectors import ssh
+
+    selection = ssh_selection
+    if selection is _KEEP_SELECTION:
+        selection = sources.get_source('ssh')
+        if not selection or selection.get('type') != ssh.SOURCE_TYPE:
+            return
+    h = ssh.selection_digest(selection)
+    if h:
+        sources.set_source('ssh', ssh.SOURCE_TYPE, ["~/.ssh/config"], keys.SSH_CONFIG_BASE64, h,
+                           hosts=list(selection.get('hosts') or []),
+                           scripts=list(selection.get('scripts') or []),
+                           aws_env=dict(selection.get('aws_env') or {}))
+
+
 def _record_git_source(sources: SourcesManager) -> None:
     """``~/.git-credentials`` をソースとして登録する"""
     cred_path = Path.home() / '.git-credentials'
@@ -1788,7 +1819,8 @@ def _record_gcp_source(sources: SourcesManager, files, get) -> None:
 
 
 def _update_source_metadata(devbase_root: Path, env_file: EnvFile, *more: EnvFile,
-                            aws_selection=_KEEP_SELECTION) -> None:
+                            aws_selection=_KEEP_SELECTION,
+                            ssh_selection=_KEEP_SELECTION) -> None:
     """ソースメタデータを更新する (``env_file`` の参照のグループの控え。PLAN56 決定 13)
 
     ``more`` を渡すと、どれかの参照にキーがあればソースを登録する (#273 前提 5)。先に
@@ -1815,6 +1847,10 @@ def _update_source_metadata(devbase_root: Path, env_file: EnvFile, *more: EnvFil
     # AWS (``_SKIP_SELECTION`` なら書き込みを見送ったので控えにも触れない)
     if aws_selection is not _SKIP_SELECTION and _get(keys.AWS_CONFIG_BASE64):
         _record_aws_source(sources, aws_selection)
+
+    # ssh の設定 (#552)
+    if _get(keys.SSH_CONFIG_BASE64):
+        _record_ssh_source(sources, ssh_selection)
 
     # Git
     if _get(keys.GIT_CREDENTIALS_BASE64):

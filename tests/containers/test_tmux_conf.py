@@ -298,6 +298,221 @@ def test_hyperlinks_reach_the_outer_terminal():
     assert "[missing]" not in hls[0], f"Hls が定義されていない: {hls[0]}"
 
 
+class _Server:
+    """専用ソケットの tmux サーバーへ、端末ごとに違う環境でコマンドを打つ (#547)。
+
+    ``DISPLAY`` などの値は、コマンドを打った端末 (tmux のクライアント) の環境として渡す。
+    テストを走らせるシェルの ``DISPLAY``・``SSH_AUTH_SOCK`` などは、渡した値と混ざらないよう
+    すべて外してから足す。ペインのプロセスの環境は、ペインのコマンドにファイルへ書かせて読む。
+    """
+
+    _CLEARED = ("TMUX", "TMUX_PANE", "DISPLAY", "SSH_AUTH_SOCK", "VSCODE_IPC_HOOK_CLI")
+
+    def __init__(self, workdir: Path):
+        self.socket = Path(tempfile.gettempdir()) / f"dvb547-{uuid.uuid4().hex[:8]}"
+        self.workdir = workdir
+        self._clients: list[tuple[subprocess.Popen, int]] = []
+        self._count = 0
+
+    def env(self, **terminal: str) -> dict[str, str]:
+        env = {k: v for k, v in os.environ.items() if k not in self._CLEARED}
+        env["TERM"] = "xterm-256color"
+        env.update(terminal)
+        return env
+
+    def run(self, *args: str, terminal: dict[str, str] | None = None,
+            check: bool = True) -> subprocess.CompletedProcess:
+        shown = subprocess.run(["tmux", "-S", str(self.socket), *args],
+                               capture_output=True, text=True, env=self.env(**(terminal or {})))
+        if check:
+            assert shown.returncode == 0, f"tmux {args} が失敗した: {shown.stderr}"
+        return shown
+
+    def start(self, *configs: Path, terminal: dict[str, str]) -> None:
+        """``configs`` を読ませ、``terminal`` の環境の端末からサーバーを起動する。"""
+        files: list[str] = []
+        for config in configs:
+            files += ["-f", str(config)]
+        self.run(*files, "new-session", "-d", "-s", "keep", "sleep 300", terminal=terminal)
+
+    def pane_command(self) -> tuple[str, Path]:
+        """ペインのプロセスの環境をファイルへ書くコマンドと、書く先のパス。"""
+        self._count += 1
+        out = self.workdir / f"pane-{self._count}.env"
+        return f"env > {out}.tmp && mv {out}.tmp {out}; exec sleep 300", out
+
+    def attach(self, session: str, terminal: dict[str, str]) -> None:
+        """``terminal`` の環境の端末から ``session`` へ attach し、つながるまで待つ。"""
+        controller, tty = pty.openpty()
+        client = subprocess.Popen(["tmux", "-S", str(self.socket), "attach", "-t", session],
+                                  stdin=tty, stdout=tty, stderr=tty, env=self.env(**terminal))
+        os.close(tty)
+        self._clients.append((client, controller))
+
+        def attached() -> bool:
+            shown = self.run("list-clients", "-t", session, check=False)
+            return bool(shown.stdout.strip())
+
+        assert _wait_until(attached), f"{session} へ attach できなかった"
+
+    def close(self) -> None:
+        subprocess.run(["tmux", "-S", str(self.socket), "kill-server"],
+                       capture_output=True, text=True, env=self.env())
+        for client, controller in self._clients:
+            client.terminate()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                client.wait(timeout=5)
+            os.close(controller)
+        with contextlib.suppress(FileNotFoundError):
+            self.socket.unlink()
+
+
+@pytest.fixture
+def server(tmp_path):
+    started = _Server(tmp_path)
+    try:
+        yield started
+    finally:
+        started.close()
+
+
+def _read_env(path: Path) -> dict[str, str]:
+    """ペインのコマンドが書いた ``env`` の出力を読む。"""
+    assert _wait_until(path.exists), f"ペインのコマンドが環境を書かなかった: {path}"
+    env: dict[str, str] = {}
+    for line in path.read_text().splitlines():
+        name, sep, value = line.partition("=")
+        if sep:
+            env[name] = value
+    return env
+
+
+def _update_environment(server: _Server) -> list[str]:
+    shown = server.run("show-options", "-g", "update-environment")
+    return _parse_options(shown.stdout).get("update-environment", [])
+
+
+def _default_update_environment(tmp_path: Path) -> list[str]:
+    """設定を読まない、同じ tmux の ``update-environment`` の既定。"""
+    empty_conf = tmp_path / "empty.tmux.conf"
+    empty_conf.write_text("")
+    return _effective_options(empty_conf)["update-environment"]
+
+
+@needs_tmux
+def test_panes_do_not_inherit_display(server):
+    """#547 条件 1: ``DISPLAY=:0`` の端末で立てたサーバーで、``DISPLAY=:0`` と ``DISPLAY=:1`` の
+    端末から作ったセッション・ウィンドウ・ペインのどれにも ``DISPLAY`` が入らない。
+
+    tmux の全体の環境はサーバーを起動した端末の ``DISPLAY`` を持ち、``update-environment`` は
+    セッションを作った端末の ``DISPLAY`` をセッション環境へ写す。どちらか片方でも残るとペインに入る。
+    """
+    server.start(TMUX_CONF, terminal={"DISPLAY": ":0"})
+
+    outputs: list[Path] = []
+    for index, display in enumerate((":0", ":1")):
+        terminal = {"DISPLAY": display}
+        session = f"s{index}"
+        command, out = server.pane_command()
+        server.run("new-session", "-d", "-s", session, command, terminal=terminal)
+        outputs.append(out)
+        command, out = server.pane_command()
+        server.run("new-window", "-t", session, command, terminal=terminal)
+        outputs.append(out)
+        command, out = server.pane_command()
+        server.run("split-window", "-t", session, command, terminal=terminal)
+        outputs.append(out)
+
+    for out in outputs:
+        assert "DISPLAY" not in _read_env(out), f"ペインに DISPLAY が入った: {out.name}"
+
+    shown = server.run("show-environment", "-g")
+    assert not [line for line in shown.stdout.splitlines() if line.startswith("DISPLAY=")], \
+        "tmux の全体の環境に DISPLAY が残っている"
+
+
+@needs_tmux
+def test_update_environment_replaces_only_the_leading_display(server, tmp_path):
+    """#547 条件 3 (決定 2): 既定の先頭の ``DISPLAY`` だけを ``DEVBASE_NO_DISPLAY`` に置き換え、
+    2 つ目以降の既定 (``SSH_AUTH_SOCK`` など) は tmux の版の並びのまま残す。
+
+    置き換えは「先頭が ``DISPLAY`` である」ことを前提にする。実効値を比べるだけでは先頭が何で
+    あっても通るので、設定を読まない tmux の既定の先頭が ``DISPLAY`` であることも確かめる。
+    同じ設定を読み直しても並びが変わらないことも見る (読み直すたびに要素が減る書き方を落とす)。
+    """
+    defaults = _default_update_environment(tmp_path)
+    assert defaults[0] == "DISPLAY", f"tmux の既定の先頭が DISPLAY でない: {defaults}"
+
+    server.start(TMUX_CONF, terminal={"DISPLAY": ":0"})
+    expected = ["DEVBASE_NO_DISPLAY", *defaults[1:]]
+    assert _update_environment(server) == expected
+
+    server.run("source-file", str(TMUX_CONF))
+    assert _update_environment(server) == expected, "読み直すと update-environment が変わった"
+
+
+@needs_tmux
+def test_attach_still_refreshes_other_variables(server):
+    """#547 条件 3: ``DISPLAY`` 以外の既定の変数は、これまでどおり attach のたびにセッション環境へ写る。"""
+    server.start(TMUX_CONF, terminal={"DISPLAY": ":0"})
+    server.run("new-session", "-d", "-s", "work", "sleep 300",
+               terminal={"DISPLAY": ":0", "SSH_AUTH_SOCK": "/before/agent"})
+
+    server.attach("work", terminal={"DISPLAY": ":1", "SSH_AUTH_SOCK": "/after/agent"})
+
+    shown = server.run("show-environment", "-t", "work")
+    lines = shown.stdout.splitlines()
+    assert "SSH_AUTH_SOCK=/after/agent" in lines, lines
+    assert not [line for line in lines if line.startswith("DISPLAY=")], lines
+
+
+@needs_tmux
+def test_reloading_keeps_variables_the_user_appended(server, tmp_path):
+    """#547 条件 3 (決定 2): 利用者が ``set -ga`` で足した変数は、既定の設定を読み直しても消えない。
+
+    [0] を空ける書き方だと、利用者が足した最初の変数が [0] に入り、``/etc/tmux.conf`` を
+    読み直すと黙って消える。環境変数ガイドが勧める ``VSCODE_IPC_HOOK_CLI`` で確かめる。
+    """
+    user_conf = tmp_path / "user.tmux.conf"
+    user_conf.write_text('set -ga update-environment " VSCODE_IPC_HOOK_CLI"\n')
+
+    server.start(TMUX_CONF, user_conf, terminal={"DISPLAY": ":0"})
+    server.run("source-file", str(TMUX_CONF))
+    server.run("source-file", str(TMUX_CONF))
+
+    assert "VSCODE_IPC_HOOK_CLI" in _update_environment(server)
+
+    server.run("new-session", "-d", "-s", "work", "sleep 300",
+               terminal={"DISPLAY": ":1", "VSCODE_IPC_HOOK_CLI": "/v"})
+    shown = server.run("show-environment", "-t", "work")
+    assert "VSCODE_IPC_HOOK_CLI=/v" in shown.stdout.splitlines(), shown.stdout
+
+
+@needs_tmux
+def test_user_config_can_bring_display_back(server, tmp_path):
+    """#547 条件 5 (決定 3): ``~/.tmux.conf`` に ``set -ga update-environment DISPLAY`` と書けば、
+    セッションを作った端末の ``DISPLAY`` がペインに入る。利用者向けの文書の戻し方と同じ 1 行。
+    """
+    user_conf = tmp_path / "user.tmux.conf"
+    user_conf.write_text("set -ga update-environment DISPLAY\n")
+    server.start(TMUX_CONF, user_conf, terminal={"DISPLAY": ":0"})
+
+    terminal = {"DISPLAY": ":1"}
+    command, first = server.pane_command()
+    server.run("new-session", "-d", "-s", "work", command, terminal=terminal)
+    command, second = server.pane_command()
+    server.run("new-window", "-t", "work", command, terminal=terminal)
+
+    for out in (first, second):
+        assert _read_env(out).get("DISPLAY") == ":1", f"戻したのにペインに DISPLAY=:1 が無い: {out.name}"
+
+
+def test_user_docs_show_how_to_bring_display_back():
+    """#547 条件 5: 戻し方の 1 行が利用者向けの文書にある。"""
+    docs = Path(__file__).resolve().parents[2] / "docs" / "user" / "container-operations.md"
+    assert "set -ga update-environment DISPLAY" in docs.read_text()
+
+
 def _prefix_keys(config: Path) -> list[str]:
     """``config`` を読ませた tmux の ``list-keys -T prefix`` の行。"""
     socket = Path(tempfile.gettempdir()) / f"dvb69-{uuid.uuid4().hex[:8]}"

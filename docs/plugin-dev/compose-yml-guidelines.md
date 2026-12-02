@@ -335,6 +335,77 @@ compose.yml を作成・レビューする際に確認すべき項目です。
 
 ---
 
+## 8. dev サービスの security_opt
+
+devbase は、生成物（`devbase up` と `devbase scale` が `compose.yml` から作る `.docker-compose.scale.yml`）の
+dev のインスタンス（`dev-1`〜`dev-N`）の `security_opt` へ、次の 2 つを足します（#534）。
+
+```yaml
+security_opt:
+  - seccomp=unconfined
+  - apparmor=unconfined
+```
+
+Docker の既定の seccomp と AppArmor は、コンテナの中で user namespace を作る操作と、その中の `mount` を止めます。
+2 つを外すと、codex のサンドボックス（bubblewrap）など user namespace を作る道具が dev コンテナの中で動きます。
+**dev のインスタンスでは、Docker の既定の seccomp と AppArmor の制限が無くなります。** コンテナの中のプロセスが呼べる
+システムコールと作れるマウントが広がります。dev サービスに `extends` があるときは、devbase は足しません（8.1）。
+
+ホストのカーネルが特権の無い user namespace を制限している（`kernel.apparmor_restrict_unprivileged_userns` が 1）ときは、
+ホストの側の制限も外す必要があります。ホストの値は `devbase userns status` で確かめ、`devbase userns apply` で変えます
+（[`devbase userns`](../user/cli-reference/01-toplevel.md#devbase-userns)）。
+
+### 8.1 プロジェクトが書いた種類は足さない
+
+`security_opt` の各項目の種類（最初の `=` より前の語。`=` が無ければ最初の `:` より前の語）を読み、dev サービスに
+`seccomp` か `apparmor` の種類が書かれていれば、devbase はその種類を足しません。書かれた値はそのまま残ります。
+
+| dev サービスの `security_opt` | 生成物の dev のインスタンス |
+| --- | --- |
+| 無し | `seccomp=unconfined`・`apparmor=unconfined` |
+| `no-new-privileges:true` | `no-new-privileges:true`・`seccomp=unconfined`・`apparmor=unconfined` |
+| `seccomp=/path/profile.json` | `seccomp=/path/profile.json`・`apparmor=unconfined` |
+| `seccomp=unconfined`・`apparmor=unconfined` | 同じ 2 つ（そのままでよい） |
+| リストでない形 | そのまま。devbase は警告を 1 行出し、何も足さない |
+
+**dev サービスに `extends` があるときは、devbase はどちらの種類も足しません。** devbase は継承元の `security_opt` を
+読みません。Compose は継承元の項目の後ろに dev サービスの項目を並べ、同じ種類は後の値が効きます（Compose v5.6.1 の
+`docker compose config` で、並び方を確かめました）。そのため devbase が足すと、継承元で書いた制限が外れます。
+dev サービスの `security_opt` に両方の種類が直接書かれていなければ、devbase は足さなかった値を警告で出します。
+
+`extends` を使う dev サービスで user namespace が要り、2 つの制限を外してよいときは、dev サービスの `security_opt` に
+`seccomp=unconfined` と `apparmor=unconfined` を直接書きます。継承元に同じ値があっても、Compose v5.6.1 の
+`docker compose config` は重複をまとめ、検証を通します。直接書いた値は、継承元の同じ種類の値より後ろに並ぶので、
+継承元の制限より優先されます。
+
+dev 以外のサービス（db など）には足しません。dev 以外のサービスで user namespace が要るときは、そのサービスの
+`security_opt` に自分で書きます。
+
+### 8.2 devbase の追加を断る
+
+Docker の既定の制限のままにしたいときは、dev サービスに Docker の既定の値を書きます。どちらの種類も書かれているので、
+devbase は何も足しません。
+
+```yaml
+services:
+  dev:
+    security_opt:
+      - seccomp=builtin
+      - apparmor=docker-default
+```
+
+**この書き方は Compose v2.33 以降が要ります。** Compose v2.32 以前は `seccomp=builtin` を seccomp のプロファイルのファイルのパスとして読み、
+`opening seccomp profile (builtin) failed` で dev コンテナを作れません（`docker compose config` は通るので、検証では気づけません）。
+Compose v2.32.4 で失敗し、v2.33.1・v5.6.1 で受け付けることを、Docker 29.9.2 で確かめました。利用者の端末の Compose が古いおそれがあるときは、
+追加を断る書き方を使わないでください。
+
+### 8.3 効く時点
+
+動いている dev コンテナは、`devbase up` で作り直すまで今の設定のままです。`devbase scale` は動いているコンテナを
+作り直さず、足したインスタンスだけが新しい設定で立ちます。
+
+---
+
 ## 関連ドキュメント
 
 - [クイックスタート](quickstart.md) -- Plugin開発の始め方

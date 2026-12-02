@@ -8,6 +8,32 @@
 - **`devbase list` から、停止中のプロジェクトの設定を変更できるようにしました。** 「プロジェクト設定変更」で、
   `project.yml` のリポジトリ・既定値・`open_editor`・`work_dir`、アカウントグループの宣言、`project.local.yml` の
   `docker` 節を書き換えます。コメントと並び順を残し、検証に通らない値は書きません。
+- **手元の ssh の設定（`~/.ssh/config`）に足した接続先を、dev コンテナの ssh で使えるようにしました（#552）。**
+  `devbase env init` が `Host` の行と、`ProxyCommand` が呼ぶスクリプトを選ばせ、`devbase env sync` が機密の置き場の
+  `SSH_CONFIG_BASE64` へ書きます。コンテナの起動のたびに、そのコンテナ自身の層（`/etc/ssh/ssh_config.d/50-devbase.conf` と
+  `/usr/local/bin`）へ復元するので、共通ボリュームの `~/.ssh` は変わらず、手で書いた `~/.ssh/config` が配布された指定に勝ちます。
+  **秘密鍵は配りません**（鍵は手で `~/.ssh` へ置きます）。`ProxyCommand` の `AWS_PROFILE`・`AWS_REGION`・`AWS_DEFAULT_REGION` は、
+  `env init` で入力した固定の値が `env` で足されます。復元の側は、許可リストにない指示語・`Host *`・コマンドの連結を含む設定と、
+  PATH 上の既存のコマンドと同名のスクリプトを置かず、警告して起動を続けます（[環境変数ガイド](docs/user/environment-variables.md#ssh----ssh-の設定の配布)）。
+  **`containers/base/entrypoint.sh` を変えたため、base イメージの建て直しが要ります。** 建て直すまでは、値を置いても復元されません。
+- **dev コンテナの中で、codex のサンドボックス（bubblewrap）など user namespace を作る道具が、プラグインが何も書かなくても
+  動くようにしました（#534）。** devbase が生成する `.docker-compose.scale.yml` の dev のインスタンスへ
+  `security_opt: [seccomp=unconfined, apparmor=unconfined]` を足します。**dev コンテナでは Docker の既定の seccomp と AppArmor の
+  制限が無くなります。** dev 以外のサービスには足しません。プラグインの `compose.yml` が `seccomp` か `apparmor` を書いていれば、
+  その種類は足さずに書いた値を残します。dev サービスに `extends` があるときは、継承元の制限を外さないように、どちらも足しません
+  （要る場合は、dev サービスの `security_opt` に直接書きます）。追加を断るには、dev サービスに `seccomp=builtin` と `apparmor=docker-default` を書きます。この書き方は Compose v2.33 以降が要り、
+  v2.32 以前では dev コンテナを作れません（[compose.yml ガイドライン](docs/plugin-dev/compose-yml-guidelines.md#8-dev-サービスの-security_opt)）。**動いている dev コンテナには、
+  `devbase up`（TUI の「再起動 (up)」も含む）で作り直したときから効きます。** `devbase up` はこれまでどおり dev コンテナを
+  すべて作り直すので、作業を保存してから打ってください。ホストの userns の制限（#533）も外れている必要があります。
+- **`devbase init`（`install.sh` が呼ぶ）が、ホストの userns の制限を外すようにしました（#533）。** Ubuntu 23.10 以降の
+  ホストでは `kernel.apparmor_restrict_unprivileged_userns = 1` が、dev コンテナの中の bubblewrap（codex のサンドボックスなど）の
+  user namespace の作成を止めていました。`init` は最後に、変えるキー・置くファイル・緩むこと・戻し方を出してから
+  `/etc/sysctl.d/60-devbase-userns.conf` を置き、その場で 0 にします。権限は root・パスワード無しの sudo・端末で尋ねる sudo の順に
+  選び、得られなければ打つコマンドを出してインストールを続けます。root とパスワード無しの sudo の端末（CI や、パスワード無しの
+  sudo を使う個人の開発機を含む）では、説明を出すだけで尋ねずに外します。**ホスト全体の制限が外れます。** 飛ばすには
+  `DEVBASE_SKIP_USERNS=1` を付けて `install.sh` か `init` を打ちます。確かめる・戻すコマンドとして `devbase userns status` / `apply` / `revert` を
+  足しました。macOS など VM の中でコンテナが動く端末では、VM の値を読んで変え方の案内だけを出します。ホストの設定だけでは
+  codex のサンドボックスは動きません（Docker の既定の seccomp も止めます。#534）。
 
 ### Changed
 - **`devbase list` で停止中のプロジェクトを選んだとき、すぐに起動せず操作メニューを出すようにしました。**
@@ -15,6 +41,15 @@
   起動は Enter 2 回になります。停止中の「スケール変更」は `project.yml` の `scale` だけを書き換え、起動しません。
 
 ### Fixed
+- **VS Code の窓を再接続（Reload Window など）した後に、tmux の中の Claude Code で文字を選んでコピーすると固まる
+  問題を直しました（#547）。** 再接続すると古い X の転送の中継が応答しないまま残り、tmux の中のプロセスはその中継を
+  指す `DISPLAY` を受け継いでいました。Claude Code はコピーのときにその X を待ち続け、強制終了するしかありませんでした。
+  base イメージの tmux の既定（`/etc/tmux.conf`）で、tmux の中へ `DISPLAY` を引き継がないようにしました
+  （`update-environment` の先頭の `DISPLAY` を置き換え、tmux の全体の環境から `DISPLAY` を消します）。Claude Code は
+  tmux 経由（OSC 52）でコピーします。**tmux の中で起動した GUI のプログラムは、既定では画面を手元に表示できなくなります。**
+  tmux の外の端末は変わりません。元に戻すには `~/.tmux.conf` に `set -ga update-environment DISPLAY` と書きます
+  （[コンテナ操作ガイド](docs/user/container-operations.md#tmuxターミナルの既定設定)）。**効かせるには base イメージを
+  建て直し、コンテナを作り直します。** それまでの避け方も同じ文書にあります。
 - **tmux の中でさらに tmux を動かしたとき（入れ子）も、内側の tmux の `Ctrl+C` のコピーが手元の PC のクリップボードに
   届くようにしました（#528）。** base イメージの tmux の既定に `set -s set-clipboard on` を足し、ペインの中のプログラムが
   送る OSC 52 を外側の端末へ中継します。ペインの中から読み取ることはできません。元に戻すには `~/.tmux.conf` に
