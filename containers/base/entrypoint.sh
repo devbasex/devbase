@@ -885,6 +885,315 @@ devbase_notice_dind_removed() {
     return 0
 }
 
+# ===================================================================
+# #552: SSH_CONFIG_BASE64 から ssh の設定とスクリプトをコンテナの層へ復元する
+# ===================================================================
+# 値は tar.gz の base64 で、メンバーは config (1 つ) と bin/<名前> (0 個以上) だけ。
+# 置き先は /etc/ssh/ssh_config.d/50-devbase.conf と /usr/local/bin で、どちらもコンテナの層である。
+# 共通ボリュームの ~/.ssh へは書かない (グループをまたぐため)。値の作り手を信用せず、
+# 名前・形・秘密鍵・指示語を検査する。どの失敗でも警告して 0 を返し、起動を止めない。
+# 詳細は issues/issue-552-design-detail.md の「復元」。
+
+DEVBASE_SSH_MAX_VALUE=65536
+DEVBASE_SSH_MAX_EXPANDED=262144
+DEVBASE_SSH_MAX_MEMBERS=32
+DEVBASE_SSH_CONF_HEADER="# devbase が SSH_CONFIG_BASE64 から作った。手で直さない"
+
+# <元> を <先> へ <権限> で置く。sudo が使えないか失敗したら、親が書けるときだけ install で置く。
+devbase_ssh_install_file() {
+    local src="$1" dst="$2" mode="$3"
+    if command -v sudo >/dev/null 2>&1 && sudo -n install -m "$mode" "$src" "$dst" 2>/dev/null; then
+        return 0
+    fi
+    if [ -w "$(dirname "$dst")" ] && install -m "$mode" "$src" "$dst" 2>/dev/null; then
+        return 0
+    fi
+    return 1
+}
+
+# パスがマウント点か (mountpoint が無ければ偽)。
+devbase_ssh_is_mountpoint() {
+    command -v mountpoint >/dev/null 2>&1 && mountpoint -q "$1" 2>/dev/null
+}
+
+# devbase が置いたファイルを消す。マウント点は消さない。
+devbase_ssh_remove_file() {
+    local path="$1"
+    if devbase_ssh_is_mountpoint "$path"; then
+        echo "Warning: ${path} はマウント点のため置きません" >&2
+        return 0
+    fi
+    if [ -e "$path" ] || [ -L "$path" ]; then
+        { command -v sudo >/dev/null 2>&1 && sudo -n rm -f "$path" 2>/dev/null; } \
+            || rm -f "$path" 2>/dev/null || true
+    fi
+    return 0
+}
+
+# 置いたコマンドの一覧を読み、名前の形が正しい行だけを出す。
+devbase_ssh_read_list() {
+    local list="$1" name
+    [ -f "$list" ] || return 0
+    while IFS= read -r name || [ -n "$name" ]; do
+        if printf '%s\n' "$name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'; then
+            printf '%s\n' "$name"
+        fi
+    done < "$list"
+    return 0
+}
+
+# config の行を許可リストで検査する。拒む理由を 1 行出して 1 を返す。
+devbase_ssh_config_check() {
+    local file="$1" line key lkey rest word
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line#"${line%%[![:space:]]*}"}"
+        case "$line" in ''|'#'*) continue ;; esac
+        key="${line%%[[:space:]=]*}"
+        rest="${line#"$key"}"
+        rest="${rest#"${rest%%[![:space:]=]*}"}"
+        lkey=$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')
+        case "$lkey" in
+            host)
+                set -f
+                for word in $rest; do
+                    case "$word" in
+                        *'*'*|*'?'*|*'!'*) set +f; echo "Host のパターン: ${word}"; return 1 ;;
+                    esac
+                done
+                set +f
+                ;;
+            proxycommand)
+                # shellcheck disable=SC2016
+                case "$rest" in
+                    *';'*|*'|'*|*'&'*|*'`'*|*'$('*|*'>'*|*'<'*)
+                        echo "ProxyCommand に使えない文字"; return 1 ;;
+                esac
+                ;;
+            hostname|user|port|identityfile|identitiesonly|proxyjump|serveraliveinterval|serveralivecountmax|stricthostkeychecking|userknownhostsfile)
+                ;;
+            *)
+                echo "許可されない指示語: ${key}"; return 1 ;;
+        esac
+    done < "$file"
+    return 0
+}
+
+# config の各 ProxyCommand の実コマンド (先頭の env と K=V を読み飛ばした最初の語) が
+# PATH (と置き先) に無ければ警告する。絶対パスと % で始まる語は見ない。
+devbase_ssh_warn_missing_proxy_tools() {
+    local file="$1" bin_dir="$2" line key lkey rest word seen_env
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line#"${line%%[![:space:]]*}"}"
+        key="${line%%[[:space:]=]*}"
+        lkey=$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')
+        [ "$lkey" = proxycommand ] || continue
+        rest="${line#"$key"}"
+        rest="${rest#"${rest%%[![:space:]=]*}"}"
+        seen_env=0
+        set -f
+        for word in $rest; do
+            if [ "$seen_env" = 0 ] && [ "$word" = env ]; then
+                seen_env=1
+                continue
+            fi
+            if [ "$seen_env" = 1 ] && printf '%s\n' "$word" | grep -Eq '^[A-Za-z_][A-Za-z0-9_]*='; then
+                continue
+            fi
+            break
+        done
+        set +f
+        case "${word:-}" in ''|/*|%*) continue ;; esac
+        if ! command -v "$word" >/dev/null 2>&1 && ! [ -x "${bin_dir}/${word}" ]; then
+            echo "Warning: ProxyCommand の ${word} が PATH にありません" >&2
+        fi
+    done < "$file"
+    return 0
+}
+
+# 値を展開して検査し、tmp の下の config / bin/<名前> に通ったものを並べる。
+# 通ったメンバーの名前 (config または bin/<名前>) を 1 行ずつ標準出力へ出す。
+devbase_ssh_unpack() {
+    local tmp="$1" tgz="${1}/value.tgz" names types n_names n_types i name type
+    local total=0 count=0 remaining size seen=" "
+    if ! printf '%s' "$SSH_CONFIG_BASE64" | base64 -d > "$tgz" 2>/dev/null; then
+        echo "Warning: SSH_CONFIG_BASE64 を読めない（base64）" >&2
+        return 1
+    fi
+    if ! names=$(tar -tzf "$tgz" 2>/dev/null) || ! types=$(tar -tvzf "$tgz" 2>/dev/null); then
+        echo "Warning: SSH_CONFIG_BASE64 を読めない（tar）" >&2
+        return 1
+    fi
+    n_names=$(printf '%s\n' "$names" | wc -l | tr -d ' ')
+    n_types=$(printf '%s\n' "$types" | wc -l | tr -d ' ')
+    if [ "$n_names" != "$n_types" ] || [ "$n_names" -gt "$DEVBASE_SSH_MAX_MEMBERS" ]; then
+        echo "Warning: SSH_CONFIG_BASE64 を読めない（メンバーが多いか形が不正）" >&2
+        return 1
+    fi
+    mkdir -p "${tmp}/out/bin"
+    i=0
+    while [ "$i" -lt "$n_names" ]; do
+        i=$((i + 1))
+        name=$(printf '%s\n' "$names" | sed -n "${i}p")
+        type=$(printf '%s\n' "$types" | sed -n "${i}p" | cut -c1)
+        name="${name#./}"
+        case "$name" in bin/|'') continue ;; esac
+        case "$name" in
+            config) ;;
+            bin/*)
+                if ! printf '%s\n' "${name#bin/}" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'; then
+                    echo "Warning: 置かないメンバー: ${name}" >&2
+                    continue
+                fi
+                ;;
+            *) echo "Warning: 置かないメンバー: ${name}" >&2; continue ;;
+        esac
+        if [ "$type" != "-" ]; then
+            echo "Warning: 置かないメンバー: ${name}" >&2
+            continue
+        fi
+        case "$seen" in *" ${name} "*) echo "Warning: 置かないメンバー: ${name}" >&2; continue ;; esac
+        seen="${seen}${name} "
+        case "$name" in
+            bin/id_*) echo "Warning: 置かないメンバー: ${name}" >&2; continue ;;
+        esac
+        remaining=$((DEVBASE_SSH_MAX_EXPANDED - total))
+        tar -xzOf "$tgz" -- "$name" 2>/dev/null | head -c $((remaining + 1)) > "${tmp}/out/${name}" || true
+        size=$(wc -c < "${tmp}/out/${name}" | tr -d ' ')
+        if [ "$size" -gt "$remaining" ]; then
+            echo "Warning: SSH_CONFIG_BASE64 を読めない（展開後が大きすぎる）" >&2
+            return 1
+        fi
+        total=$((total + size))
+        if [ -L "${tmp}/out/${name}" ] || ! [ -f "${tmp}/out/${name}" ]; then
+            rm -f "${tmp}/out/${name}"
+            echo "Warning: 置かないメンバー: ${name}" >&2
+            continue
+        fi
+        if grep -q 'PRIVATE KEY' "${tmp}/out/${name}"; then
+            rm -f "${tmp}/out/${name}"
+            echo "Warning: 置かないメンバー: ${name}" >&2
+            continue
+        fi
+        count=$((count + 1))
+        printf '%s\n' "$name"
+    done
+    return 0
+}
+
+# SSH_CONFIG_BASE64 を検査して復元する。無ければ、前に置いたものを消す。常に 0 を返す。
+#   devbase_setup_ssh_config [conf_dir] [bin_dir]
+devbase_setup_ssh_config() {
+    local conf_dir="${1:-/etc/ssh/ssh_config.d}" bin_dir="${2:-/usr/local/bin}"
+    local conf="${conf_dir}/50-devbase.conf" list="${conf_dir}/50-devbase.bin.list"
+    local prev name members tmp reason placed="" skipped_prev="" newlist p dst was_ours shadow found conf_placed=0
+
+    prev=$(devbase_ssh_read_list "$list")
+
+    if [ -z "${SSH_CONFIG_BASE64:-}" ]; then
+        if [ -f "$list" ]; then
+            for name in $prev; do
+                devbase_ssh_remove_file "${bin_dir}/${name}"
+            done
+            devbase_ssh_remove_file "$conf"
+            devbase_ssh_remove_file "$list"
+        fi
+        return 0
+    fi
+
+    if [ "${#SSH_CONFIG_BASE64}" -gt "$DEVBASE_SSH_MAX_VALUE" ]; then
+        echo "Warning: SSH_CONFIG_BASE64 を読めない（値が大きすぎる。上限 ${DEVBASE_SSH_MAX_VALUE} 文字）" >&2
+        return 0
+    fi
+
+    tmp=$(mktemp -d 2>/dev/null) || { echo "Warning: SSH_CONFIG_BASE64 を読めない（一時ディレクトリ）" >&2; return 0; }
+    if members=$(devbase_ssh_unpack "$tmp"); then
+        if ! { mkdir -p "$conf_dir" 2>/dev/null || sudo -n mkdir -p "$conf_dir" 2>/dev/null; }; then
+            echo "Warning: ${conf_dir} を作れないため置きません" >&2
+            rm -rf "$tmp"
+            return 0
+        fi
+
+        # config
+        if printf '%s\n' "$members" | grep -qx config; then
+            if reason=$(devbase_ssh_config_check "${tmp}/out/config"); then
+                { printf '%s\n' "$DEVBASE_SSH_CONF_HEADER"; cat "${tmp}/out/config"; } > "${tmp}/conf.out"
+                if ssh -G -F "${tmp}/conf.out" devbase-check >/dev/null 2>&1; then
+                    if devbase_ssh_is_mountpoint "$conf"; then
+                        echo "Warning: ${conf} はマウント点のため置きません" >&2
+                    elif devbase_ssh_install_file "${tmp}/conf.out" "$conf" 644; then
+                        echo "ssh の設定を置きました: ${conf}"
+                        conf_placed=1
+                    else
+                        echo "Warning: ${conf} を置けません" >&2
+                    fi
+                else
+                    echo "Warning: ssh の設定を読めないため置きません" >&2
+                    devbase_ssh_remove_file "$conf"
+                fi
+            else
+                echo "Warning: ssh の設定を置きません（${reason}）" >&2
+                devbase_ssh_remove_file "$conf"
+            fi
+        else
+            devbase_ssh_remove_file "$conf"
+        fi
+
+        # bin/*
+        for p in $(printf '%s\n' "$members" | grep '^bin/' || true); do
+            name="${p#bin/}"
+            dst="${bin_dir}/${name}"
+            was_ours=0
+            if printf '%s\n' "$prev" | grep -qx -- "$name"; then was_ours=1; fi
+            if [ "$was_ours" = 0 ] && { [ -e "$dst" ] || [ -L "$dst" ]; }; then
+                echo "Warning: ${name} は devbase が置いたものでないため置きません" >&2
+                continue
+            fi
+            shadow=0
+            for found in $(type -aP "$name" 2>/dev/null); do
+                [ "$found" = "$dst" ] || shadow=1
+            done
+            if [ "$shadow" = 1 ]; then
+                echo "Warning: ${name} は PATH 上の既存のコマンドを隠すため置きません" >&2
+                [ "$was_ours" = 1 ] && skipped_prev="${skipped_prev}${name}
+"
+                continue
+            fi
+            if devbase_ssh_is_mountpoint "$dst"; then
+                echo "Warning: ${dst} はマウント点のため置きません" >&2
+                continue
+            fi
+            if devbase_ssh_install_file "${tmp}/out/${p}" "$dst" 755; then
+                placed="${placed}${name}
+"
+            else
+                echo "Warning: ${dst} を置けません" >&2
+            fi
+        done
+
+        # スクリプトを置いた後で、ProxyCommand の道具が PATH にあるか確かめる
+        if [ "$conf_placed" = 1 ]; then
+            devbase_ssh_warn_missing_proxy_tools "${tmp}/out/config" "$bin_dir"
+        fi
+
+        # 今回の値に無い前回のコマンドを消し、一覧を書き直す
+        for name in $prev; do
+            if ! printf '%s\n' "$members" | grep -qx -- "bin/${name}"; then
+                devbase_ssh_remove_file "${bin_dir}/${name}"
+            fi
+        done
+        newlist="${placed}${skipped_prev}"
+        if [ -n "$newlist" ]; then
+            printf '%s' "$newlist" > "${tmp}/list.out"
+            devbase_ssh_install_file "${tmp}/list.out" "$list" 644 \
+                || echo "Warning: ${list} を置けません" >&2
+        else
+            devbase_ssh_remove_file "$list"
+        fi
+    fi
+    rm -rf "$tmp"
+    return 0
+}
+
 # テストは関数定義だけを使う (source 時のみ有効な return で以降を読み飛ばす)。
 if [ -n "${DEVBASE_ENTRYPOINT_LIB_ONLY:-}" ]; then
     # 実行したときは return が失敗して exit へ進む。shellcheck は source を想定せず exit を届かないと読む
@@ -999,6 +1308,9 @@ EOF
         chmod 600 ~/.aws/config
     fi
 fi
+
+# 4.5. ssh の設定とスクリプトの復元 (#552)。AWS の復元の後、リンクの段の前。失敗しても起動は続ける
+devbase_setup_ssh_config || true
 
 # 5. DinD は廃止した (#400)。ENABLE_DIND を残した利用者へ 1 行で知らせ、起動は続ける
 devbase_notice_dind_removed
