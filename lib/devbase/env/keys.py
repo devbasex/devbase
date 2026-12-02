@@ -14,6 +14,10 @@ AWS_SSO_URL = "AWS_SSO_URL"
 AWS_ALL_KEYS = (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
                 AWS_PROFILE, AWS_CONFIG_BASE64, AWS_SSO_URL)
 
+# --- ssh の設定 (#552) ---
+# Host の区画とスクリプトの tar.gz の base64。コンテナの起動で ssh の設定の層へ復元する
+SSH_CONFIG_BASE64 = "SSH_CONFIG_BASE64"
+
 # --- Devin ---
 DEVIN_KEYS = ("DEVIN_API_KEY", "DEVIN_API_ORG_WIDE", "DEVIN_ORG_ID",
               "DEVIN_SERVICE_USER", "DEVIN_SERVICE_ADMIN")
