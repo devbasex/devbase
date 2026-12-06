@@ -1,4 +1,4 @@
-# AI CLI の起動定義: `~/.shellrc.d` に置いた同じ名前の関数が devbase の定義より勝つ（#561）
+# AI CLI の起動定義: `~/.shellrc.d` に置いた同じ名前の関数が devbase の定義より勝つようにする（#561）
 
 元の Issue: https://github.com/devbasex/devbase/issues/561
 
@@ -11,14 +11,14 @@
 - 読み込み器: 置き場所の `*.sh` を順に読み込む devbase のスクリプト（`/etc/devbase/shellrc-dir.sh`）
 
 今の devbase では、開発コンテナの対話シェルで、利用者やツールが置き場所の `*.sh` に `claude` という名前の関数を置いても、
-端末で打つ `claude` はその関数だけでは動かない。
+端末で打つ `claude` は、利用者の関数を利用者が打った引数だけで呼ぶ形にならない。関数に devbase のオプションが足されるか、書き方によっては関数そのものが作られない。
 今の base イメージは、起動定義で `alias claude='claude --dangerously-skip-permissions'` を定義している。
 bash は関数より先に alias を展開するので、この alias が利用者の関数より先に効く。
 
 実際に当たったのは、Claude Code のプラグイン（NDF）が `~/.shellrc.d/ndf.sh` に置く `claude` 関数である。この関数は、claude を直接起動せず、
 NDF の仕組み `ndf relay run` を通して起動する。利用者は今、`~/.shellrc.d/unalias-claude.sh` に `unalias claude` を置いて回避している。
-今の devbase には、alias を外す・差し替える手段が無い。`claudb`・`gemini`・`codex`・`kiro`・`agy`
-も同じ定義の仕方である。
+この回避は利用者が自分で見つけたもので、今の devbase には、alias を外す・差し替える手段として用意し文書に書いたものが無い。`claudb`・`gemini`・`codex`・`kiro`・`agy`
+も、今は同じ定義の仕方である。
 
 ## 種類
 
@@ -129,8 +129,8 @@ REAL: --dangerously-skip-permissions hi
 - [ ] 4. 3 の起動で、空白を含む引数と空の引数が、それぞれ 1 つの引数のまま実体に届く（`claude "a b" ""` の実体は `--dangerously-skip-permissions`・`a b`・空 の 3 つを受け取る）
 - [ ] 5. `claudb` 以外は起動するときに環境変数を足さず、`gemini` は `GOOGLE_GENAI_USE_VERTEXAI` を足しも引きもしない（設定した値・空・未設定がそのまま届く）
 - [ ] 6. 置き場所で同じ名前の alias を定義すると、その alias が残り、打った名前は alias のとおりに展開される（今の約束を壊さない）
-- [ ] 7. 置き場所で devbase の定義を外す手段（設計が決める 1 つの書き方）を書くと、打った名前は実体を固定オプションなしで起動する。その書き方は利用者の文書に載っている
-- [ ] 8. `command <名前>` は、置き場所の定義の有無に依らず、実体を固定オプションなしで起動する（利用者の文書の「素の CLI を使いたいときは `command` を前置」を壊さない）
+- [ ] 7. 置き場所で devbase の定義を外す手段（設計が決める 1 つの書き方）を書くと、その名前の devbase の定義が無くなる。名前と実体が同じ 4 つ（`claude`・`gemini`・`codex`・`agy`）では、打った名前が実体を固定オプションなしで起動する。`claudb`・`kiro` は同じ名前の実体が無いので、外すと `command not found` になる。その書き方は利用者の文書に載っている
+- [ ] 8. `command <実体の名前>`（`command claude`・`command kiro-cli` など）は、置き場所の定義の有無に依らず、実体を固定オプションなしで起動する（利用者の文書の「素の CLI を使いたいときは `command` を前置」を壊さない）
 - [ ] 9. 起動定義を、同じ名前の alias が既にある対話シェルで読み直しても（`. ~/.bashrc` を打ち直した場合に当たる）、標準エラーが空で、6 つの名前の定義がすべて作られる
 - [ ] 10. `claudb` と `kiro` の補完の登録（`complete -o default`）が今と同じに残る
 - [ ] 11. 起動定義のファイルは今と同じく、`/etc/devbase/ai-cli-aliases.sh` に `0644` で置かれ、`~/.bashrc` から読み込み器より前に読まれる（`Dockerfile` の今の行が変わらない）
@@ -175,7 +175,7 @@ REAL: --dangerously-skip-permissions hi
 | E1 | 対話の bash が起動定義を読んだ | 利用者が対話シェルを開いた（`devbase login`・tmux の窓） | ファイルが読めなければ 6 つの名前が定義されず、素の CLI が起動する（今と同じ） | — |
 | E2 | 読み込み器が置き場所の `*.sh` を読んだ | E1 の直後の `~/.bashrc` の行 | 構文の誤りのあるファイルは標準エラーに出し、後ろのファイルを読む（今の約束） | E1 |
 | E3 | 利用者が 6 つの名前のどれかを打った | 利用者の入力 | 実体が `PATH` に無ければ `command not found`（今と同じ） | E2 |
-| E4 | 利用者が `. ~/.bashrc` を打ち直した | 利用者の入力 | 起動定義の読み直しが誤りを出す（受け入れ条件 9 で防ぐ） | E2 |
+| E4 | 利用者が `. ~/.bashrc` を打ち直した | 利用者の入力 | 起動定義を関数にしたとき、書き方によっては、同じ名前の alias がある状態での読み直しが構文の誤りを出すおそれがある（今の alias の起動定義では起きない。受け入れ条件 9 で防ぐ） | E2 |
 
 ## 検証手段
 
@@ -183,7 +183,7 @@ REAL: --dangerously-skip-permissions hi
 | --- | --- |
 | テスト | `env -u DEVBASE_ROOT uv run --locked pytest tests/ -q`（起動定義と読み込み器を bash で source するテスト。Docker を使わない） |
 | 静的解析・型検査 | `uvx ruff check --select=E9,F63,F7,F82 lib`、`python3 .github/scripts/proper_term_check.py`、CI の ShellCheck（`containers/base/ai-cli-aliases.sh` を含む） |
-| 手動確認 | base を建て直したイメージの対話シェルで、置き場所に `function claude { echo wrapped "$@"; }` を置いて新しい対話シェルを開く。`type -t claude` が `function` を返し、`claude a` が `wrapped a` だけを出すことを確かめる（受け入れ条件 1 のイメージでの確かめ。建て直しが要るので、リリース後に、建て直した端末で確かめる。`devbase up` は打たない） |
+| 手動確認 | base を建て直したイメージを `docker run --rm -it --entrypoint bash <建て直した base イメージ>` で起動する（イメージの既定の利用者と置き場所で対話の bash が開く。`devbase up` は使わない）。その中で置き場所に `function claude { echo wrapped "$@"; }` を書いた `*.sh` を置き、`bash -i` で新しい対話シェルを開く。`type -t claude` が `function` を返し、`claude a` が `wrapped a` だけを出すことを確かめる（受け入れ条件 1 のイメージでの確かめ。建て直しが要るので、リリース後に、建て直した端末で確かめる。`devbase up` は打たない） |
 
 ## リリース後の確認の計画
 

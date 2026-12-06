@@ -1,6 +1,6 @@
 # AI CLI の起動定義: `~/.shellrc.d` に置いた同じ名前の関数が devbase の定義より勝つの実装計画（#561）
 
-受け入れ条件のハッシュ値: #561=2a82347b5f86
+受け入れ条件のハッシュ値: #561=e75ad82d6f96
 
 ## 関連リンク
 
@@ -16,7 +16,7 @@
 | --- | --- |
 | `containers/base/ai-cli-aliases.sh` | 6 つの alias を `function <名前> { command <実体> <固定オプション> "$@"; }` の関数へ。冒頭の注記を書き直す。補完の登録は残す（詳細設計の「起動定義」） |
 | `tests/containers/test_ai_cli_aliases.py` | `$@` を含まない約束の 2 件を「`"$@"` を 1 回、末尾に渡す」へ書き直し・消す。引数の語の保ち方・alias がある状態での読み直し・前置の環境変数が残らないこと・`type -t` を足す |
-| `tests/containers/test_shellrc_dir.py` | 置き場所の `function <名前> {}`・`<名前>() {}` が勝つこと、`unset -f` で外れること、`command <名前>` が素の実体を起動することを足す |
+| `tests/containers/test_shellrc_dir.py` | 置き場所の `function <名前> {}`・`<名前>() {}` が勝つこと、`unset -f` で外れること、`command <実体の名前>` が素の実体を起動することを足す |
 | `docs/specifications/ai-cli-alias-loading.md` | 起動定義が関数であること・定義の形・置き場所での置き換えと外し方 |
 | `docs/specifications/shellrc-dir.md` | 置き場所の関数・alias が勝つ、`unset -f` で外せる |
 | `docs/user/container-operations.md` | 置き換え方・外し方・`unalias` からの書き換え・`\claude` の扱い |
@@ -29,14 +29,14 @@
 ### Task 1: 置き場所の関数が起動定義に勝つ
 
 - **対象ファイル:** `tests/containers/test_shellrc_dir.py`、`tests/containers/test_ai_cli_aliases.py`、`containers/base/ai-cli-aliases.sh`
-- **変更内容:** 先に `test_shellrc_dir.py` へ、6 つの名前ごとに置き場所の `function <名前> {}` と `<名前>() {}` が勝つテストと、`command <名前>` のテストを足し、今の alias で落ちることを確かめる。`test_ai_cli_aliases.py` を詳細設計の「単体テストの観点」と「置き換える今のテスト」のとおり直す。続けて起動定義を 6 つの関数へ変え、冒頭の注記を書き直す。今の `LAUNCHERS`・`EXPECTED_PREFIXED_ENV` の値と、置き場所の alias が勝つ今のテストは変えない
+- **変更内容:** 先に `test_shellrc_dir.py` へ、6 つの名前ごとに置き場所の `function <名前> {}` と `<名前>() {}` が勝つテストと、`command <実体の名前>` のテストを足し、今の alias で落ちることを確かめる。`test_ai_cli_aliases.py` を詳細設計の「単体テストの観点」と「置き換える今のテスト」のとおり直す。続けて起動定義を 6 つの関数へ変え、冒頭の注記を書き直す。今の `LAUNCHERS`・`EXPECTED_PREFIXED_ENV` の値と、置き場所の alias が勝つ今のテストは変えない
 - **満たす受け入れ条件:** 1・2・3・4・5・6・8・9・10・11・12・14
 - **進め方:** 失敗するテスト → 通す最小の実装 → 整理（`tdd-cycle`）
 
 ### Task 2: 起動定義を外す手段を示す
 
 - **対象ファイル:** `tests/containers/test_shellrc_dir.py`、`docs/specifications/ai-cli-alias-loading.md`、`docs/specifications/shellrc-dir.md`、`docs/user/container-operations.md`、`CHANGELOG.md`
-- **変更内容:** 置き場所の `unset -f <名前>` の後に実体が固定オプションなしで起動するテストを足す。確定仕様 2 本・利用者の文書・`CHANGELOG.md` を詳細設計の「文書」の表のとおり直す
+- **変更内容:** 置き場所の `unset -f <名前>` の後に、名前と実体が同じ 4 つでは実体が固定オプションなしで起動し、`claudb`・`kiro` では終了状態 127 になるテストを足す。確定仕様 2 本・利用者の文書・`CHANGELOG.md` を詳細設計の「文書」の表のとおり直す
 - **満たす受け入れ条件:** 7・13・14
 - **進め方:** `unset -f` のテストは Task 1 の後には通る（関数は `unset -f` で外れる）ので、先に書いて通ることを確かめ、`alias` に戻すと落ちることを手元で 1 度確かめる。文書は読み合わせで確かめる
 

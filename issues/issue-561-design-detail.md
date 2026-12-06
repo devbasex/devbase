@@ -50,7 +50,7 @@ CHANGELOG.md                   [Unreleased]（変更）
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
 | `claude` | `containers/base/ai-cli-aliases.sh` | 新設 | `function claude { command claude --dangerously-skip-permissions "$@"; }` | 実体の `claude` を固定オプション付きで起動し、打った引数をその後ろに渡す |
-| `claudb` | 同上 | 新設 | `function claudb { CLAUDE_CODE_USE_BEDROCK=1 AWS_REGION=us-west-2 command claude --dangerously-skip-permissions "$@"; }` | Bedrock と地域の環境を実体の `claude` の起動にだけ前置して起動する（決定 4） |
+| `claudb` | 同上 | 新設 | `function claudb { CLAUDE_CODE_USE_BEDROCK=1 AWS_REGION=us-west-2 command claude --dangerously-skip-permissions "$@"; }` | 環境変数 `CLAUDE_CODE_USE_BEDROCK`・`AWS_REGION` を、実体の `claude` の起動にだけ付けて起動する（決定 4） |
 | `gemini` | 同上 | 新設 | `function gemini { command gemini --yolo "$@"; }` | 実体の `gemini` を固定オプション付きで起動する |
 | `codex` | 同上 | 新設 | `function codex { command codex --dangerously-bypass-approvals-and-sandbox "$@"; }` | 実体の `codex` を固定オプション付きで起動する |
 | `kiro` | 同上 | 新設 | `function kiro { command kiro-cli chat --trust-all-tools "$@"; }` | 実体の `kiro-cli` を `chat` と固定オプション付きで起動する |
@@ -68,7 +68,7 @@ CHANGELOG.md                   [Unreleased]（変更）
 - **ファイルの冒頭の注記を書き直す。** 今の注記にある「定義に `"$@"` は書かない」の段落は、alias のときにだけ成り立つ説明なので消す。代わりに次の 4 つの理由を書く。
     - 関数にしている理由（置き場所の同じ名前の定義が後から置き換えられる・`unset -f` で外せる）
     - `function` の形にしている理由（決定 2）
-    - `command` で実体を呼ぶ理由（関数から自分を呼ぶと止まらない再帰になる。`claudb` は加えて決定 4）
+    - `command` で実体を呼ぶ理由（関数から自分の名前を呼ぶと止まらない再帰になる。`claudb` は自分の名前を呼ばないが、`claude` と書くと devbase か置き場所の `claude` 関数を通り、固定オプションが二重に付いたり利用者の置き換えに `claudb` の起動まで流れたりするので、`command claude` で実体を直に呼ぶ。決定 4）
     - ファイル名に `aliases` が残る理由（`~/.bashrc` の行を変えないため）
 
   認証方式の環境変数を設定しない段落と、開発コンテナの中でだけ使う前提で固定オプションを付ける段落は残す
@@ -106,7 +106,7 @@ CHANGELOG.md                   [Unreleased]（変更）
 | 6 つすべて（単独） | 実体のスタブが、固定オプション → 打った引数の順で受け取る（今の `test_launcher_forwards_arguments`・`test_launcher_runs_without_arguments`・`test_launcher_invokes_expected_binary` を残す）。`type -t <名前>` が `function` | 引数なし。空白を含む引数と空の引数が 1 つずつのまま届く（新設） | 6 つの名前の alias を先に定義した対話シェルで読んでも標準エラーが空で、alias を外すと 6 つとも関数（新設）。実体が `PATH` に無いと終了状態 127（新設） |
 | `claudb`・ほか 5 つ（単独） | `claudb` だけが Bedrock と地域を前置する（今のテストを残す）。`gemini` が `GOOGLE_GENAI_USE_VERTEXAI` を素通しする（今のテストを残す） | 前置の環境変数が呼んだ後のシェルに残らない（新設） | — |
 | ファイル全体（単独） | 補完が登録される（今のテストを残す）。実行される行に `GOOGLE_GENAI_USE_VERTEXAI` が無い（今のテストを残す）。Dockerfile の `COPY` の順（今のテストを残す） | — | — |
-| 起動定義 + 置き場所 | 置き場所に `function <名前> { command <実体> "$@"; }` を置いて `<名前> alpha beta` を打つと、実体のスタブは `alpha beta` だけを受け取る（devbase の固定オプションが付かない。6 つの名前で。新設）。置き場所の `<名前>() { ...; }` の形でも、読み込みの標準エラーが空で同じ結果になる（新設）。置き場所の `alias claude` が残る（今の `test_directory_alias_wins_over_launcher_definition` を残す） | 置き場所の `unset -f <名前>` の後、実体が固定オプションなしで起動する（新設） | `command <名前>` が置き場所の定義の有無に依らず固定オプションなしで実体を起動する（新設） |
+| 起動定義 + 置き場所 | 置き場所に `function <名前> { command <実体> "$@"; }` を置いて `<名前> alpha beta` を打つと、実体のスタブは `alpha beta` だけを受け取る（devbase の固定オプションが付かない。6 つの名前で。新設）。置き場所の `<名前>() { ...; }` の形でも、読み込みの標準エラーが空で同じ結果になる（新設）。置き場所の `alias claude` が残る（今の `test_directory_alias_wins_over_launcher_definition` を残す） | 置き場所の `unset -f <名前>` の後、名前と実体が同じ 4 つ（`claude`・`gemini`・`codex`・`agy`）では実体が固定オプションなしで起動する。`claudb`・`kiro` では終了状態 127（新設） | `command <実体の名前>`（`claude`・`gemini`・`codex`・`kiro-cli`・`agy`）が置き場所の定義の有無に依らず固定オプションなしで実体を起動する（新設） |
 
 置き換える今のテスト:
 
@@ -126,5 +126,5 @@ CHANGELOG.md                   [Unreleased]（変更）
 | --- | --- |
 | `docs/specifications/ai-cli-alias-loading.md` | 「概要」の「AI CLI の起動 alias」を「AI CLI の起動定義（シェル関数）」へ。仕様の節に、6 つの関数の形（`function` の形・`command` で実体を呼ぶ・`"$@"` を末尾へ）と、置き場所で置き換え・外せることを足す。テスト観点に受け入れ条件 1〜4・9 の観点を足す。関連リンクに #561 を足す |
 | `docs/specifications/shellrc-dir.md` | 「読むもの・読む順」の「同じ名前の alias（`claude` など）は置き場所の定義が勝つ」を、関数（`function name {}`・`name() {}` のどちらの形でも）と alias の両方へ広げ、`unset -f <名前>` で devbase の定義を外せることを足す。「常に成り立つ条件」に置き場所の関数が勝つ条件を足す |
-| `docs/user/container-operations.md` | 「AI CLI の起動定義」の節: 起動定義が関数であること、`command <名前>` で素の CLI を起動できること（今の文を残す）、置き場所で同じ名前の関数を置けば置き換わること、`unset -f <名前>` で外せること、`unalias` の回避は効かなくなり `unset -f` に書き換えること、`\claude` では devbase の定義を避けられないこと。冒頭の表の列名「エイリアス」を「コマンド」へ。`~/.shellrc.d` の節の表の「読む順」の行を、alias だけでなく関数も勝つと書き直す |
+| `docs/user/container-operations.md` | 「AI CLI の起動定義」の節: 起動定義が関数であること、`command <実体の名前>`（例: `command claude`・`command kiro-cli`）で素の CLI を起動できること（今の文は `command gemini` の例で書いてあり残す。`kiro` は実体が `kiro-cli`、`claudb` は実体が `claude` と添える）、置き場所で同じ名前の関数を置けば置き換わること、`unset -f <名前>` で外せること、`unalias` の回避は効かなくなり `unset -f` に書き換えること、`\claude` では devbase の定義を避けられないこと。冒頭の表の列名「エイリアス」を「コマンド」へ。`~/.shellrc.d` の節の表の「読む順」の行を、alias だけでなく関数も勝つと書き直す |
 | `CHANGELOG.md` | `[Unreleased]` に 1 項目。起動定義が関数になり、`~/.shellrc.d` の同じ名前の関数が勝つこと。`unalias` の回避は効かなくなること（`unset -f` へ）。反映に base の建て直しが要ること |
