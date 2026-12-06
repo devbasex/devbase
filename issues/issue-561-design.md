@@ -1,6 +1,6 @@
 # AI CLI の起動定義: `~/.shellrc.d` に置いた同じ名前の関数が devbase の定義より勝つ（#561）
 
-`~/.shellrc.d` に `claude` などと同じ名前の関数を置いても、devbase の起動定義が alias のため、関数に固定オプションが足されるか、関数そのものが作られない。
+今の devbase では、`~/.shellrc.d` に `claude` などと同じ名前の関数を置いても、devbase の起動定義が alias のため、関数に固定オプションが足されるか、関数そのものが作られない。
 この設計では、起動定義の 6 つの名前を alias から `function` の形のシェル関数へ変え、後から読む置き場所の関数がそのまま置き換えられるようにする。外したいときは置き場所に `unset -f` を書けばよいと、文書に示す。
 置き場所で何も定義しない利用者の起動（実体・固定オプション・前置の環境変数）は変えない。
 採らなかった案（環境変数で外す・読む順を入れ替える）は「決定の記録」に、bash の仕様の確認は末尾の「外部の調査」にある。
@@ -26,7 +26,7 @@ flowchart LR
 ## 文脈と制約
 
 - 置き場所で何も定義しない利用者には、今と同じ実体・固定オプション・前置の環境変数で起動する（要求の受け入れ条件 3・5）
-- `~/.bashrc` の読む順（起動定義 → 読み込み器）と Dockerfile の行は変えない。読む順は確定仕様 [shellrc-dir.md](../docs/specifications/shellrc-dir.md) が約束し、置き場所の alias が勝つ今の約束もこの順に乗っている
+- `~/.bashrc` の読む順（起動定義 → 読み込み器）と Dockerfile の行は変えない。読む順は確定仕様 [shellrc-dir.md](../docs/specifications/shellrc-dir.md) で決めてある。置き場所の alias が devbase の定義に勝つのも、この順で読むからである
 - 起動定義は副作用を持たない（alias と補完の登録だけ、という今の注記の考え）。対話シェルの起動を遅くしない
 - 起動定義は認証方式を決める環境変数を設定しない（[container-operations.md](../docs/user/container-operations.md) の「gemini の認証方式」）
 - base の道具や版は変えない（P1）。イメージに入るファイルの変更は base の建て直しで届き、`devbase up` だけでは届かない（AGENTS.md の落とし穴）。確かめは bash でファイルを source するテストで行い、`devbase up` は打たない（P3）
@@ -91,15 +91,15 @@ bash では後から定義した同じ名前の関数が前の定義を置き換
 
 ## 影響と危険
 
-- **働く範囲**: このリポジトリの base イメージと、それを継ぐすべての標準イメージ（snapshot を除く）。利用者の手元には base の建て直し（`devbase build base --no-cache`）と派生イメージの建て直しで届く。`devbase up` だけでは届かない
+- **働く範囲**: このリポジトリの base イメージと、base を継ぐすべての標準イメージ。スナップショット用のイメージ（`containers/snapshot`）は `ubuntu` から建てて base を継がず、対話シェルの起動定義を持たないので対象外である。利用者の手元には base の建て直し（`devbase build base --no-cache`）と派生イメージの建て直しで届く。`devbase up` だけでは届かない
 - **プロジェクトごとに違うもの**: 無し。置き場所は利用者（アカウントグループ）ごとのファイルで受け、devbase の設定も引数も足さない
-- **当たるモード**: `standard`
-- **置き場所に `function claude` を置いている利用者（NDF の中継の `ndf.sh` を含む）**: 直した後は関数に `--dangerously-skip-permissions` が渡らなくなる。NDF の `ndf.sh` の `claude` 関数は、中継（`ndf relay run -- "$@"`）か `command claude "$@"` へ、打った引数だけを渡す。中継はこのオプションを自分では足さないので、中継から起動する claude は権限の確かめを外さずに起動する（NDF 11.3.3 の `src/ndf/domains/entry/place.py` の `FUNCTION_LINES`）。これは置き場所の定義が devbase の定義を置き換えるという要求どおりの結果で、オプションを付けるかは置き換えた側（NDF）が決める。NDF 側で付けるかどうかは NDF のリポジトリの課題であり、この変更には含めない
+- **当たるモード**: `standard`（この変更を進める NDF の開発の進め方の区分。要求・設計・詳細設計・計画を設計 Pull Request で承認してから実装する。devbase の起動の振る舞いとは関係しない）
+- **置き場所に `function claude` を置いている利用者（NDF の `ndf.sh` を含む）**: 直した後は関数に `--dangerously-skip-permissions` が渡らなくなる。NDF（Claude Code のプラグイン）は `~/.shellrc.d/ndf.sh` に `claude` 関数を置き、claude を NDF の中継（`ndf relay run`）か `command claude` で起動して、打った引数だけを渡す。NDF はこのオプションを自分では付けないので、直した後に NDF を通して起動した claude は権限の確認を求めるようになる（根拠は NDF 11.3.3 の `src/ndf/domains/entry/place.py` の `FUNCTION_LINES`）。これは置き場所の定義が devbase の定義を置き換えるという要求どおりの結果で、オプションを付けるかは置き換えた側（NDF）が決める。NDF 側で付けるかどうかは NDF のリポジトリの課題であり、この変更には含めない
 - **`unalias` で回避している利用者**: 決定 3 の代償のとおり、`unalias` が何もしなくなる。`CHANGELOG.md` と利用者の文書に書き換え方を載せる
 - **`\claude` で alias を避けていた利用者**: 決定 1 の代償のとおり、devbase の定義を避けられなくなる。`command claude` を使う
 - **テストの約束の置き換え**: `test_ai_cli_aliases.py` の「定義に `$@` を含まない」2 件と `alias <名前>` で定義を読む 1 件は、関数の形に合わせて書き直す（「テスト設計」）。置き換えずに残すと、正しい実装で落ちる
 - **同じファイルを触る別の変更**: 起動定義・読み込み器・2 つのテストのファイルを触る開いた Pull Request は無い（2026-12-07 に、開いた Pull Request ごとの変更したファイルを `gh api repos/devbasex/devbase/pulls/<番号>/files` で確かめた）。`docs/glossary/glossary.json` と `CHANGELOG.md` は並行する Pull Request とぶつかりやすいので、両側の記入を残して解く（AGENTS.md）
-- **用語集の文書の作り直し**: 用語を足すと `ndf records glossary render` が用語集の文書を作り直す。今の NDF の描き方はコンテキストごとのファイル（`docs/glossary/<コンテキスト>.md`）に分けるので、この Pull Request に既存の 181 語の分割の差分が載る。語の数と中身は変わらない
+- **用語集の文書の作り直し**: この Pull Request で用語を 3 つ足すと、用語集を作る NDF のコマンド（`ndf records glossary render`）が用語集の文書を作り直す。今の版のコマンドは、用語集を分野（コンテキスト。`docs/glossary/glossary.json` の `contexts`）ごとのファイル `docs/glossary/<分野>.md` に分けて出力する。そのため、この Pull Request には既存の 181 語を分けた差分も載る。語の数と中身は変わらない。`docs/glossary.md` は残り、分野ごとのファイルへの索引になる。確定仕様 12 本にあった `docs/glossary.md#<分野>` へのリンク（24 か所）は、分けた後は節を指さなくなるので、同じ Pull Request で `docs/glossary/<分野>.md` へ向け直した。用語集は 1 つの元（`glossary.json`）から作る決まりで、語を足すには作り直しが要り、作り直すと分割も載るので、分割だけを別の Pull Request に分けない
 
 ## 用語
 
@@ -127,7 +127,7 @@ bash では後から定義した同じ名前の関数が前の定義を置き換
 | 10 | `complete -p claudb kiro` が登録を返す | 補完の登録を消すと落ちる |
 | 11 | Dockerfile が `/etc/devbase` を作った後に起動定義を `0644` で `COPY` し、`~/.bashrc` の起動定義の行が読み込み器の行より前にある（今のテストを残す） | Dockerfile の行や順を変えると落ちる |
 | 12 | 起動定義の実行される行に `GOOGLE_GENAI_USE_VERTEXAI` が無い（今のテストを残す） | 起動定義に書くと落ちる |
-| 13 | 手動の読み合わせ: 利用者の文書に、置き換える書き方・外す書き方・`unalias` の回避からの書き換えがある | — （cross-review で読む） |
+| 13 | 手動の読み合わせ: 利用者の文書に、置き換える書き方・外す書き方・`unalias` の回避からの書き換えがある | — （実装の Pull Request のレビューで、レビューする人が文書を読んで確かめる） |
 | 14 | 全体の pytest・ruff・固有の語の検査・CI の ShellCheck | 起動定義が ShellCheck の指摘を出すと CI が落ちる |
 
 ## 設計の結果

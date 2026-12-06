@@ -20,10 +20,10 @@ base イメージの entrypoint（`containers/base/entrypoint.sh`）は、起動
 
 ## 用語
 
-語の定義は [用語集: コンテナの起動（`container-start`）](../glossary.md#コンテナの起動container-start) にある。
+語の定義は [用語集: コンテナの起動（`container-start`）](../glossary/container-start.md) にある。
 使う語: 共通のボリューム・共有のリンク・リンクの段・同時起動・修正前の手順・リンクの段のロック・ロックの待ち時間の上限・
 張り替えの試行・入れ子のリンク・排他の作成・置き換わった共有のリンク・共有のリンクの控え。アカウントグループとグループのボリュームは
-[機密の置き場（`secret`）](../glossary.md#機密の置き場secret) の語をそのままの意味で使う。
+[機密の置き場（`secret`）](../glossary/secret.md) の語をそのままの意味で使う。
 
 この仕様は `container-start` のコンテキストで閉じる。コンテナを起動する側（`devbase up` / `devbase scale`）には
 触れない。
@@ -375,7 +375,7 @@ graph TD
 
 ## 関連リンク
 
-- [用語集: コンテナの起動（`container-start`）](../glossary.md#コンテナの起動container-start)
+- [用語集: コンテナの起動（`container-start`）](../glossary/container-start.md)
 - [機密ストアの保存先の差し替え（secret-backend.md）](secret-backend.md)（アカウントグループとグループのボリューム）
 - [shellrc-dir.md](shellrc-dir.md)（同じリンクを張る関数とプレースホルダの作成を使う `~/.shellrc.d`）
 - [起動の後の処理（post-start.md）](post-start.md)（1 台が起動できなかったときの `up` / `scale` の扱い）

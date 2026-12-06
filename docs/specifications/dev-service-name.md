@@ -12,7 +12,7 @@
 
 ## 用語
 
-開発サービス名の定義は [用語集: Compose の構成（`compose`）](../glossary.md#compose-の構成compose) にある。
+開発サービス名の定義は [用語集: Compose の構成（`compose`）](../glossary/compose.md) にある。
 
 ## コンテキスト
 

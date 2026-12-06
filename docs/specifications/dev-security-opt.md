@@ -18,7 +18,7 @@ user namespace を作る道具が dev コンテナの中で動く。
 ## 用語
 
 生成物・開発サービス名・dev のインスタンス・`security_opt` の種類の定義は
-[用語集: Compose の構成（`compose`）](../glossary.md#compose-の構成compose) にある。この文書の「dev サービス」は、
+[用語集: Compose の構成（`compose`）](../glossary/compose.md) にある。この文書の「dev サービス」は、
 `compose.yml` の開発サービス名のサービスを指す。`extends` は、`compose.yml` で別のサービスの定義（継承元）を
 引き継ぐ Compose の指定である。
 

@@ -21,7 +21,7 @@ devbase は、この制限を外す・戻す・確かめる処理を提供する
 ## 用語
 
 userns の制限・devbase の sysctl の設定ファイル・設定ファイルの上の値・コンテナが動くカーネルの定義は
-[用語集: ホストの userns の制限（`host-userns`）](../glossary.md#ホストの-userns-の制限host-userns) にある。
+[用語集: ホストの userns の制限（`host-userns`）](../glossary/host-userns.md) にある。
 
 ## コンテキスト
 

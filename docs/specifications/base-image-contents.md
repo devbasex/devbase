@@ -20,7 +20,7 @@ base イメージは、すべての利用者が使う道具だけを持つ。使
 ## 用語
 
 DinD・文書の除外・展開後の大きさ・派生イメージの定義は
-[用語集: イメージの継承（`image-lineage`）](../glossary.md#イメージの継承image-lineage) にある。
+[用語集: イメージの継承（`image-lineage`）](../glossary/image-lineage.md) にある。
 
 ## 背景
 
@@ -249,5 +249,5 @@ npm グループの GID は `ARG NPM_GID="2000"` で固定する。建て直し�
 - [派生イメージの言語サーバ（Python・TypeScript・PHP）](derived-image-language-servers.md)
 - [base イメージの Bash の静的検査（shellcheck）](base-image-shellcheck.md)
 - [CI の検査](ci-checks.md)
-- [用語集: イメージの継承（`image-lineage`）](../glossary.md#イメージの継承image-lineage)
+- [用語集: イメージの継承（`image-lineage`）](../glossary/image-lineage.md)
 - [コンテナ操作ガイド](../user/container-operations.md)
