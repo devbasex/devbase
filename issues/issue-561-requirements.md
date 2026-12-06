@@ -4,9 +4,11 @@
 
 ## 何が起きたか
 
-この文書では、AI CLI を固定のオプション付きで起動する devbase の定義（`/etc/devbase/ai-cli-aliases.sh`）を「起動定義」、
-利用者が自分のシェルの設定を置くディレクトリ `~/.shellrc.d` を「置き場所」、置き場所の `*.sh` を順に読み込む devbase のスクリプト
-（`/etc/devbase/shellrc-dir.sh`）を「読み込み器」と呼ぶ。
+この文書では、次の呼び名を使う（末尾の「用語」にも置く）。
+
+- 起動定義: AI CLI を固定のオプション付きで起動する devbase の定義（`/etc/devbase/ai-cli-aliases.sh`）
+- 置き場所: 利用者が自分のシェルの設定を置くディレクトリ `~/.shellrc.d`
+- 読み込み器: 置き場所の `*.sh` を順に読み込む devbase のスクリプト（`/etc/devbase/shellrc-dir.sh`）
 
 今の devbase では、開発コンテナの対話シェルで、利用者やツールが置き場所の `*.sh` に `claude` という名前の関数を置いても、
 端末で打つ `claude` はその関数だけでは動かない。

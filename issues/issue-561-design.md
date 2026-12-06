@@ -99,7 +99,7 @@ bash では後から定義した同じ名前の関数が前の定義を置き換
 - **`\claude` で alias を避けていた利用者**: 決定 1 の代償のとおり、devbase の定義を避けられなくなる。`command claude` を使う
 - **テストの約束の置き換え**: `test_ai_cli_aliases.py` の「定義に `$@` を含まない」2 件と `alias <名前>` で定義を読む 1 件は、関数の形に合わせて書き直す（「テスト設計」）。置き換えずに残すと、正しい実装で落ちる
 - **同じファイルを触る別の変更**: 起動定義・読み込み器・2 つのテストのファイルを触る開いた Pull Request は無い（2026-12-07 に、開いた Pull Request ごとの変更したファイルを `gh api repos/devbasex/devbase/pulls/<番号>/files` で確かめた）。`docs/glossary/glossary.json` と `CHANGELOG.md` は並行する Pull Request とぶつかりやすいので、両側の記入を残して解く（AGENTS.md）
-- **用語集の文書の作り直し**: この Pull Request で用語を 3 つ足すと、用語集を作る NDF のコマンド（`ndf records glossary render`）が用語集の文書を作り直す。今の版のコマンドは、用語集を分野（コンテキスト。`docs/glossary/glossary.json` の `contexts`）ごとのファイル `docs/glossary/<分野>.md` に分けて出力する。そのため、この Pull Request には既存の 181 語を分けた差分も載る。語の数と中身は変わらない。`docs/glossary.md` は残り、分野ごとのファイルへの索引になる。確定仕様 12 本にあった `docs/glossary.md#<分野>` へのリンク（24 か所）は、分けた後は節を指さなくなるので、同じ Pull Request で `docs/glossary/<分野>.md` へ向け直した。用語集は 1 つの元（`glossary.json`）から作る決まりで、語を足すには作り直しが要り、作り直すと分割も載るので、分割だけを別の Pull Request に分けない
+- **用語集の文書の作り直し**: この Pull Request で用語を 5 つ足すと、用語集を作る NDF のコマンド（`ndf records glossary render`）が用語集の文書を作り直す。今の版のコマンドは、用語集を分野（コンテキスト。`docs/glossary/glossary.json` の `contexts`）ごとのファイル `docs/glossary/<分野>.md` に分けて出力する。そのため、この Pull Request には既存の 181 語を分けた差分も載る。語の数と中身は変わらない。`docs/glossary.md` は残り、分野ごとのファイルへの索引になる。確定仕様 12 本にあった `docs/glossary.md#<分野>` へのリンク（24 か所）は、分けた後は節を指さなくなるので、同じ Pull Request で `docs/glossary/<分野>.md` へ向け直した。用語集は 1 つの元（`glossary.json`）から作る決まりで、語を足すには作り直しが要り、作り直すと分割も載るので、分割だけを別の Pull Request に分けない
 
 ## 用語
 
@@ -108,6 +108,8 @@ bash では後から定義した同じ名前の関数が前の定義を置き換
 | AI CLI の起動定義 | base イメージの `/etc/devbase/ai-cli-aliases.sh` が対話の bash に定義する、AI CLI を固定オプション付きで起動する 6 つの名前（`claude`・`claudb`・`gemini`・`codex`・`kiro`・`agy`）。この変更でシェル関数になる | 追加 |
 | 固定オプション | 起動定義が実体の起動に必ず付けるオプション（`--dangerously-skip-permissions`・`--yolo` など）。打った引数はその後ろに並ぶ | 追加 |
 | シェルの設定の置き場所 | `~/.shellrc.d`（`DEVBASE_SHELLRC_DIR`）。直下の `*.sh` を、対話の bash の起動時に起動定義の後に読む。作り直しても残る | 追加 |
+| 読み込み器 | 置き場所の `*.sh` を名前の順に読み込む devbase のスクリプト（`containers/base/shellrc-dir.sh`。イメージでは `/etc/devbase/shellrc-dir.sh`） | 追加 |
+| 実体 | 起動定義が起動する、`PATH` にある本物の CLI のプログラム（alias やシェル関数ではないもの）。`command <名前>` で直に起動できる | 追加 |
 
 ## テスト設計
 

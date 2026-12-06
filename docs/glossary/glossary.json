@@ -1191,6 +1191,18 @@
       "context": "shell",
       "meaning": "~/.shellrc.d（DEVBASE_SHELLRC_DIR）。直下の *.sh を対話の bash の起動時に AI CLI の起動定義の後に読み、同じ名前の定義は置き場所が勝つ。作り直しても残る",
       "source": "docs/specifications/shellrc-dir.md"
+    },
+    {
+      "term": "読み込み器",
+      "context": "shell",
+      "meaning": "シェルの設定の置き場所の *.sh を名前の順に読み込む devbase のスクリプト（containers/base/shellrc-dir.sh。イメージでは /etc/devbase/shellrc-dir.sh）。~/.bashrc が AI CLI の起動定義の後に読む",
+      "source": "docs/specifications/shellrc-dir.md"
+    },
+    {
+      "term": "実体",
+      "context": "shell",
+      "meaning": "AI CLI の起動定義が起動する、PATH にある本物の CLI のプログラム（alias やシェル関数ではないもの）。command <名前> で直に起動できる",
+      "source": "docs/specifications/ai-cli-alias-loading.md"
     }
   ]
 }

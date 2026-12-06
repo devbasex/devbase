@@ -20,4 +20,4 @@
 | ブラウザ（`browser`） | ブラウザの派生イメージに入るブラウザと、base が作るその置き場（containers/base/Dockerfile / containers/browser/Dockerfile） | 6 | `docs/glossary/browser.md` |
 | プラグインの配布（`plugin-distribution`） | プラグインリポジトリの作成と登録、プラグインとプロジェクトの追加（lib/devbase/plugin/ と devbase plugin / devbase project create） | 3 | `docs/glossary/plugin-distribution.md` |
 | ホストの userns の制限（`host-userns`） | devbase init と devbase userns が扱う、ホストとコンテナが動くカーネルの user namespace の制限（docs/specifications/host-userns.md） | 4 | `docs/glossary/host-userns.md` |
-| 対話シェルの設定（`shell`） | base イメージの対話の bash が ~/.bashrc で読む起動定義と、作り直しても残るシェルの設定（containers/base/ai-cli-aliases.sh / containers/base/shellrc-dir.sh） | 3 | `docs/glossary/shell.md` |
+| 対話シェルの設定（`shell`） | base イメージの対話の bash が ~/.bashrc で読む起動定義と、作り直しても残るシェルの設定（containers/base/ai-cli-aliases.sh / containers/base/shellrc-dir.sh） | 5 | `docs/glossary/shell.md` |

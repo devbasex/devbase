@@ -2,7 +2,12 @@
 
 元の設計書: [issue-561-design.md](./issue-561-design.md)
 
-この文書では、`containers/base/ai-cli-aliases.sh`（イメージでは `/etc/devbase/ai-cli-aliases.sh`）を「起動定義」、利用者が自分の定義を置くディレクトリ `~/.shellrc.d` を「置き場所」、置き場所の `*.sh` を名前の順に読み込む `containers/base/shellrc-dir.sh`（イメージでは `/etc/devbase/shellrc-dir.sh`）を「読み込み器」と呼ぶ。起動定義が起動する `PATH` にある本物の CLI のプログラムを「実体」と呼ぶ。
+この文書では、次の呼び名を使う。
+
+- 起動定義: `containers/base/ai-cli-aliases.sh`（イメージでは `/etc/devbase/ai-cli-aliases.sh`）
+- 置き場所: 利用者が自分の定義を置くディレクトリ `~/.shellrc.d`
+- 読み込み器: 置き場所の `*.sh` を名前の順に読み込む `containers/base/shellrc-dir.sh`（イメージでは `/etc/devbase/shellrc-dir.sh`）
+- 実体: 起動定義が起動する、`PATH` にある本物の CLI のプログラム
 
 ## モジュールマップ
 
