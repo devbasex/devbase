@@ -1177,7 +1177,7 @@
     {
       "term": "AI CLI の起動定義",
       "context": "shell",
-      "meaning": "base イメージの /etc/devbase/ai-cli-aliases.sh が対話の bash に置く、AI CLI を固定オプション付きで起動するための 6 つの定義（claude・claudb・gemini・codex・kiro・agy）。現行版では alias で定義している。#561 の実装で、シェル関数と、同じ名前へ展開する印の alias の組へ変える",
+      "meaning": "base イメージの /etc/devbase/ai-cli-aliases.sh が対話の bash に置く、AI CLI を固定オプション付きで起動するための 6 つの定義（claude・claudb・gemini・codex・kiro・agy）。現行版では alias で定義している。#561 の実装で、名前ごとの振り分け関数（__devbase_ai_cli_<名前>）と、その関数へ展開する alias の組へ変える",
       "source": "docs/specifications/ai-cli-alias-loading.md"
     },
     {
