@@ -5,12 +5,13 @@
 ## 何が起きたか
 
 開発コンテナの対話シェルで、利用者やツールが `~/.shellrc.d/*.sh` に `claude` という名前の関数を置いても、
-端末で打つ `claude` がその関数だけでは動かない。devbase の base イメージが `/etc/devbase/ai-cli-aliases.sh` で
-`alias claude='claude --dangerously-skip-permissions'` を定義しており、bash は関数より先に alias を展開するためである。
+端末で打つ `claude` がその関数だけでは動かない。
+devbase の base イメージは、`/etc/devbase/ai-cli-aliases.sh` で `alias claude='claude --dangerously-skip-permissions'` を定義している。
+bash は関数より先に alias を展開するので、この alias が利用者の関数より先に効く。
 
 実際に当たったのは、Claude Code のプラグイン（NDF）が `~/.shellrc.d/ndf.sh` に置く `claude` 関数（中継の
-`ndf relay run` を通して起動する）である。利用者は `~/.shellrc.d/unalias-claude.sh` に `unalias claude` を置いて
-回避しているが、devbase には alias を外す・差し替える手段が用意されていない。`claudb`・`gemini`・`codex`・`kiro`・`agy`
+`ndf relay run` を通して起動する）である。利用者は `~/.shellrc.d/unalias-claude.sh` に `unalias claude` を置いて回避している。
+devbase には、alias を外す・差し替える手段が用意されていない。`claudb`・`gemini`・`codex`・`kiro`・`agy`
 も同じ定義の仕方である。
 
 ## 種類
@@ -20,8 +21,8 @@
 ## 今の姿
 
 - base イメージの `~/.bashrc` は、`. /etc/devbase/ai-cli-aliases.sh` の行の後に `. /etc/devbase/shellrc-dir.sh` の行を持つ。
-  後に読む理由は「置き場所の定義が devbase の定義より勝つようにする」である（`containers/base/Dockerfile` の `~/.bashrc` を書く `RUN`、
-  [shellrc-dir.md](../docs/specifications/shellrc-dir.md) の「読むもの・読む順」）
+  後に読む理由は「置き場所の定義が devbase の定義より勝つようにする」である。
+  根拠は `containers/base/Dockerfile` の `~/.bashrc` を書く `RUN` と、[shellrc-dir.md](../docs/specifications/shellrc-dir.md) の「読むもの・読む順」にある
 - 起動定義（`containers/base/ai-cli-aliases.sh`）は 6 つの名前を alias で定義する。振る舞いは
   `tests/containers/test_ai_cli_aliases.py` が固定している（[container-operations.md の「AI CLI の起動定義」](../docs/user/container-operations.md)）
 - 確定仕様が「置き場所の定義が勝つ」と書いているのは、同じ名前の **alias** の場合だけである
@@ -89,7 +90,7 @@ REAL: --dangerously-skip-permissions hi
 
 - 置き場所に置いた同じ名前の定義（関数・alias のどちらでも）が、devbase の起動定義を置き換えられる（作り直しても残る利用者の設定を、devbase の既定より優先するため）
 - 利用者が devbase の起動定義を外す手段を、devbase の文書で示す（回避を利用者が自分で探さずに済むようにするため）
-- 置き場所で何も定義しない利用者には、今と同じ起動（同じ実体・同じ固定オプション・同じ前置の環境）を保つ（既定の使い勝手を変えないため）
+- 置き場所で何も定義しない利用者には、今と同じ起動（同じ実体・同じ固定オプション・同じ前置の環境変数）を保つ（既定の使い勝手を変えないため）
 
 ## 対象範囲
 
@@ -100,7 +101,7 @@ REAL: --dangerously-skip-permissions hi
 - `CHANGELOG.md` の `[Unreleased]`
 
 含まない:
-- 起動定義の固定オプション・実体・前置の環境の値を変えること（この課題は定義の仕方の問題で、何を付けて起動するかは変えない）
+- 起動定義の固定オプション・実体・前置の環境変数の値を変えること（この課題は定義の仕方の問題で、何を付けて起動するかは変えない）
 - 起動定義と読み込み器を `~/.bashrc` で読む順を変えること（後に読む置き場所が勝つという今の約束で直せるため）
 - NDF の `ndf.sh` の `claude` 関数の中身（別のリポジトリ。直した後にそちらへ要ることがあれば、それは NDF 側の課題である）
 - zsh などほかのシェル（起動定義も読み込み器も bash の `~/.bashrc` だけから読む）
@@ -115,7 +116,7 @@ REAL: --dangerously-skip-permissions hi
 
 - [ ] 1. 置き場所の `*.sh` で 6 つの名前のどれかを `function <名前> { ...; }` の形の関数で定義すると、起動定義 → 読み込み器の順に読んだ対話シェル相当で、`type -t <名前>` が `function` を返し、`<名前> alpha beta` がその関数を引数 `alpha beta` だけで呼ぶ（devbase の固定オプションが足されない）
 - [ ] 2. 同じ定義を `<名前>() { ...; }` の形で書いても、読み込みの標準エラーが空で、1 と同じ結果になる
-- [ ] 3. 置き場所で何も定義しないとき、6 つの名前はそれぞれ今と同じ実体を、今と同じ固定オプションの後ろに打った引数をその順で並べて起動する（`claude` → `claude --dangerously-skip-permissions`、`claudb` → `CLAUDE_CODE_USE_BEDROCK=1`・`AWS_REGION=us-west-2` を前置した `claude --dangerously-skip-permissions`、`gemini` → `gemini --yolo`、`codex` → `codex --dangerously-bypass-approvals-and-sandbox`、`kiro` → `kiro-cli chat --trust-all-tools`、`agy` → `agy --dangerously-skip-permissions`）。引数なしでも固定オプションだけで起動する
+- [ ] 3. 置き場所で何も定義しないとき、6 つの名前はそれぞれ今と同じ実体を起動する。今と同じ固定オプションの後ろに、打った引数をその順で並べる（名前ごとの起動は下の表）。引数なしでも固定オプションだけで起動する
 - [ ] 4. 3 の起動で、空白を含む引数と空の引数が、それぞれ 1 つの引数のまま実体に届く（`claude "a b" ""` の実体は `--dangerously-skip-permissions`・`a b`・空 の 3 つを受け取る）
 - [ ] 5. `claudb` 以外は環境を前置せず、`gemini` は `GOOGLE_GENAI_USE_VERTEXAI` を足しも引きもしない（設定した値・空・未設定がそのまま届く）
 - [ ] 6. 置き場所で同じ名前の alias を定義すると、その alias が残り、打った名前は alias のとおりに展開される（今の約束を壊さない）
@@ -127,6 +128,17 @@ REAL: --dangerously-skip-permissions hi
 - [ ] 12. 起動定義は認証方式を決める環境変数（`GOOGLE_GENAI_USE_VERTEXAI` など）を設定しない（今の約束を壊さない）
 - [ ] 13. 利用者の文書（`docs/user/container-operations.md`）が、起動定義を置き場所で置き換える書き方と外す書き方を示し、今の回避（`unalias`）を置いている利用者が直した後に何が変わるかを書いている
 - [ ] 14. 全体のテスト・CI と同じ lint・固有の語の検査・`containers/base/` の ShellCheck が通る
+
+受け入れ条件 3 の名前ごとの起動（今の起動定義と同じ）:
+
+| 名前 | 起動するもの |
+| --- | --- |
+| `claude` | `claude --dangerously-skip-permissions` |
+| `claudb` | `CLAUDE_CODE_USE_BEDROCK=1`・`AWS_REGION=us-west-2` を前置した `claude --dangerously-skip-permissions` |
+| `gemini` | `gemini --yolo` |
+| `codex` | `codex --dangerously-bypass-approvals-and-sandbox` |
+| `kiro` | `kiro-cli chat --trust-all-tools` |
+| `agy` | `agy --dangerously-skip-permissions` |
 
 ## 影響
 

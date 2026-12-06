@@ -1,6 +1,6 @@
 # AI CLI の起動定義: `~/.shellrc.d` に置いた同じ名前の関数が devbase の定義より勝つの実装計画（#561）
 
-受け入れ条件のハッシュ値: #561=10cc2333f138
+受け入れ条件のハッシュ値: #561=26a54ff13d1a
 
 ## 関連リンク
 
@@ -15,7 +15,7 @@
 | ファイル | 変える中身 |
 | --- | --- |
 | `containers/base/ai-cli-aliases.sh` | 6 つの alias を `function <名前> { command <実体> <固定オプション> "$@"; }` の関数へ。冒頭の注記を書き直す。補完の登録は残す（詳細設計の「起動定義」） |
-| `tests/containers/test_ai_cli_aliases.py` | `$@` を含まない約束の 2 件を「`"$@"` を 1 回、末尾に渡す」へ書き直し・消す。引数の語の保ち方・alias がある状態での読み直し・前置の環境が残らないこと・`type -t` を足す |
+| `tests/containers/test_ai_cli_aliases.py` | `$@` を含まない約束の 2 件を「`"$@"` を 1 回、末尾に渡す」へ書き直し・消す。引数の語の保ち方・alias がある状態での読み直し・前置の環境変数が残らないこと・`type -t` を足す |
 | `tests/containers/test_shellrc_dir.py` | 置き場所の `function <名前> {}`・`<名前>() {}` が勝つこと、`unset -f` で外れること、`command <名前>` が素の実体を起動することを足す |
 | `docs/specifications/ai-cli-alias-loading.md` | 起動定義が関数であること・定義の形・置き場所での置き換えと外し方 |
 | `docs/specifications/shellrc-dir.md` | 置き場所の関数・alias が勝つ、`unset -f` で外せる |

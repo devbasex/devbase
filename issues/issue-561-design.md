@@ -1,8 +1,8 @@
 # AI CLI の起動定義: `~/.shellrc.d` に置いた同じ名前の関数が devbase の定義より勝つ（#561）
 
 `~/.shellrc.d` に `claude` などと同じ名前の関数を置いても、devbase の起動定義が alias のため、関数に固定オプションが足されるか、関数そのものが作られない。
-この設計では、起動定義の 6 つの名前を alias から `function` の形のシェル関数へ変え、後から読む置き場所の関数がそのまま置き換えられるようにし、外したいときは置き場所で `unset -f` を書けばよいと文書に示す。
-置き場所で何も定義しない利用者の起動（実体・固定オプション・前置の環境）は変えない。
+この設計では、起動定義の 6 つの名前を alias から `function` の形のシェル関数へ変え、後から読む置き場所の関数がそのまま置き換えられるようにする。外したいときは置き場所に `unset -f` を書けばよいと、文書に示す。
+置き場所で何も定義しない利用者の起動（実体・固定オプション・前置の環境変数）は変えない。
 採らなかった案（環境変数で外す・読む順を入れ替える）は「決定の記録」に、bash の仕様の確認は末尾の「外部の調査」にある。
 
 ## 今の姿
@@ -19,13 +19,13 @@ flowchart LR
 ```
 
 - 起動定義（`containers/base/ai-cli-aliases.sh`）は 6 つの名前を alias で定義し、`claudb` と `kiro` の補完を登録する。base イメージは `/etc/devbase/ai-cli-aliases.sh`（`0644`）へ `COPY` し、`~/.bashrc` が読み込み器より前に読む
-- 根本原因: bash はコマンドの位置の語を**読んだ時点**で alias を展開し、関数を探すのはその後である（STD1）。置き場所の関数は alias を消さないため、`function claude {}` は呼ばれても先頭に `--dangerously-skip-permissions` が渡り、`claude() {}` は定義の行そのものが alias で展開されて構文の誤りになる（要求仕様書の「事象」）
+- 根本原因: bash はコマンドの位置の語を**読んだ時点**で alias を展開し、関数を探すのはその後である（STD1）。置き場所の関数は alias を消さない。そのため `function claude {}` は呼ばれても、先頭に `--dangerously-skip-permissions` が渡る。`claude() {}` は定義の行そのものが alias で展開され、構文の誤りになる（要求仕様書の「事象」）
 - 同じ形の箇所: 起動定義の 6 つの名前すべて（`claude`・`claudb`・`gemini`・`codex`・`kiro`・`agy`）。ほかに base イメージが対話シェルへ alias を定義するファイルは無い（`grep -rn "^\s*alias " containers/base` で起動定義の 6 行だけが当たる）
 - 起動定義の振る舞いは `tests/containers/test_ai_cli_aliases.py` が、読み込み器との組み合わせは `tests/containers/test_shellrc_dir.py` が、ファイルを bash で source して固定している。前者は「定義に `$@` を含まない」と「`alias <名前>` で定義を読める」を前提にしている
 
 ## 文脈と制約
 
-- 置き場所で何も定義しない利用者には、今と同じ実体・固定オプション・前置の環境で起動する（要求の受け入れ条件 3・5）
+- 置き場所で何も定義しない利用者には、今と同じ実体・固定オプション・前置の環境変数で起動する（要求の受け入れ条件 3・5）
 - `~/.bashrc` の読む順（起動定義 → 読み込み器）と Dockerfile の行は変えない。読む順は確定仕様 [shellrc-dir.md](../docs/specifications/shellrc-dir.md) が約束し、置き場所の alias が勝つ今の約束もこの順に乗っている
 - 起動定義は副作用を持たない（alias と補完の登録だけ、という今の注記の考え）。対話シェルの起動を遅くしない
 - 起動定義は認証方式を決める環境変数を設定しない（[container-operations.md](../docs/user/container-operations.md) の「gemini の認証方式」）
@@ -52,7 +52,7 @@ bash では後から定義した同じ名前の関数が前の定義を置き換
 ### 決定 1: 置き場所の関数が devbase の定義を置き換えられるよう、起動定義を alias から関数へ変える
 
 - 質問: 置き場所の同じ名前の関数が devbase の定義に勝つようにするのに、起動定義の側で何を変えるか
-- 選んだ案: 6 つの名前を、実体を `command` で呼ぶシェル関数にする（`function claude { command claude --dangerously-skip-permissions "$@"; }` の形）。固定オプション・実体・前置の環境（`claudb` の `CLAUDE_CODE_USE_BEDROCK=1`・`AWS_REGION=us-west-2`）は今の alias と同じ値にする。`claudb` と `kiro` の補完の登録はそのまま残す
+- 選んだ案: 6 つの名前を、実体を `command` で呼ぶシェル関数にする（`function claude { command claude --dangerously-skip-permissions "$@"; }` の形）。固定オプション・実体・前置の環境変数（`claudb` の `CLAUDE_CODE_USE_BEDROCK=1`・`AWS_REGION=us-west-2`）は今の alias と同じ値にする。`claudb` と `kiro` の補完の登録はそのまま残す
 - 理由: bash は後から定義した同じ名前の関数で前の関数を置き換えるので、読む順を変えずに「後に読む置き場所が勝つ」という今の約束が関数にも成り立つ。関数は alias と違って定義の行を展開しないので、利用者が `name() {}` の形で書いても構文の誤りにならない。bash の手引きも、ほとんどの用途で alias より関数を勧めている（STD1）
 - 採らなかった案: 環境変数（`DEVBASE_AI_CLI_ALIASES=0` など）で alias を定義しないようにする（設定しない利用者には同じ事象が残り続け、置き場所の関数を置くたびに環境変数も要る。外す手段は決定 3 の 1 つで足りる）
 - 採らなかった案: 同じ名前の定義が既にあれば起動定義を作らないようにし、読み込み器を起動定義より先に読む（`~/.bashrc` の読む順を変えるので、確定仕様の約束と Dockerfile の行が変わる。置き場所に `alias claude` を置いた利用者は、後から読む起動定義の判定の書き方しだいで定義が二重になるか消える）
@@ -94,7 +94,7 @@ bash では後から定義した同じ名前の関数が前の定義を置き換
 - **働く範囲**: このリポジトリの base イメージと、それを継ぐすべての標準イメージ（snapshot を除く）。利用者の手元には base の建て直し（`devbase build base --no-cache`）と派生イメージの建て直しで届く。`devbase up` だけでは届かない
 - **プロジェクトごとに違うもの**: 無し。置き場所は利用者（アカウントグループ）ごとのファイルで受け、devbase の設定も引数も足さない
 - **当たるモード**: `standard`
-- **置き場所に `function claude` を置いている利用者（NDF の中継の `ndf.sh` を含む）**: 直した後は関数に `--dangerously-skip-permissions` が渡らなくなる。NDF の `ndf.sh` の `claude` 関数は、中継（`ndf relay run -- "$@"`）か `command claude "$@"` へ、打った引数だけを渡すので、中継から起動する claude は権限の確かめを外さずに起動する（NDF 11.3.3 の `src/ndf/domains/entry/place.py` の `FUNCTION_LINES`。中継はこのオプションを自分では足さない）。これは置き場所の定義が devbase の定義を置き換えるという要求どおりの結果で、オプションを付けるかは置き換えた側（NDF）が決める。NDF 側で付けるかどうかは NDF のリポジトリの課題であり、この変更には含めない
+- **置き場所に `function claude` を置いている利用者（NDF の中継の `ndf.sh` を含む）**: 直した後は関数に `--dangerously-skip-permissions` が渡らなくなる。NDF の `ndf.sh` の `claude` 関数は、中継（`ndf relay run -- "$@"`）か `command claude "$@"` へ、打った引数だけを渡す。中継はこのオプションを自分では足さないので、中継から起動する claude は権限の確かめを外さずに起動する（NDF 11.3.3 の `src/ndf/domains/entry/place.py` の `FUNCTION_LINES`）。これは置き場所の定義が devbase の定義を置き換えるという要求どおりの結果で、オプションを付けるかは置き換えた側（NDF）が決める。NDF 側で付けるかどうかは NDF のリポジトリの課題であり、この変更には含めない
 - **`unalias` で回避している利用者**: 決定 3 の代償のとおり、`unalias` が何もしなくなる。`CHANGELOG.md` と利用者の文書に書き換え方を載せる
 - **`\claude` で alias を避けていた利用者**: 決定 1 の代償のとおり、devbase の定義を避けられなくなる。`command claude` を使う
 - **テストの約束の置き換え**: `test_ai_cli_aliases.py` の「定義に `$@` を含まない」2 件と `alias <名前>` で定義を読む 1 件は、関数の形に合わせて書き直す（「テスト設計」）。置き換えずに残すと、正しい実装で落ちる
