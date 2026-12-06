@@ -22,8 +22,8 @@ Dev Containers 拡張は、この置き場が付いたコンテナでは拡張�
 
 語の定義は用語集にある。
 
-- [エディタで開く（`editor`）](../glossary.md#エディタで開くeditor): 共通の VS Code Server ボリューム・コンテナごとの VS Code Server の状態・旧形式の VS Code Server ボリューム・Dev Containers の共有の置き場
-- [コンテナの起動（`container-start`）](../glossary.md#コンテナの起動container-start): 入れ子の本体・残す版の数
+- [エディタで開く（`editor`）](../glossary/editor.md): 共通の VS Code Server ボリューム・コンテナごとの VS Code Server の状態・旧形式の VS Code Server ボリューム・Dev Containers の共有の置き場
+- [コンテナの起動（`container-start`）](../glossary/container-start.md): 入れ子の本体・残す版の数
 
 ## コンテキスト
 

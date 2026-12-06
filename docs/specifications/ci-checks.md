@@ -40,11 +40,11 @@ ShellCheck のジョブが成功していても水準が絞られていれば検
 
 ## 用語
 
-この仕様が使う語の定義は [用語集: 継続的インテグレーション（`ci`）](../glossary.md#継続的インテグレーションci)
+この仕様が使う語の定義は [用語集: 継続的インテグレーション（`ci`）](../glossary/ci.md)
 にある。使う語: 検査ジョブ・まとめたチェック・必須チェック・トリガー・統合ブランチ・積み重ねた Pull Request・ShellCheck の検査ジョブ・
 基準の版・指摘・抑止の注記・shellcheck の指示・base のシェルスクリプト・検査の対象・利用者に見える変更・
 見張るパス・CHANGELOG の検査・未記入の警告・固有の語・語の一覧・固有の語の検査・当たり・例外の位置。ラッパー（`bin/devbase`）は
-[コマンドの入口（`cli`）](../glossary.md#コマンドの入口cli) の語である。
+[コマンドの入口（`cli`）](../glossary/cli.md) の語である。
 
 ## 対象範囲
 
@@ -488,7 +488,7 @@ pytest で確かめないもの:
 ## 関連リンク
 
 - [開発者ガイド: CI が実行するもの](../developer/contributing.md#ci-が実行するもの)（手元での検査の手順）
-- [用語集: 継続的インテグレーション（`ci`）](../glossary.md#継続的インテグレーションci)
+- [用語集: 継続的インテグレーション（`ci`）](../glossary/ci.md)
 - [base イメージの Bash の静的検査（shellcheck）](base-image-shellcheck.md)（base の shellcheck と版の確認）
 - [tmux のセッションを名指しで扱うコマンド](tmux-named-session.md)（検査の対象の `tmux-*`）
 - [位置引数の解決](cli-argument-resolution.md)（検査の対象のラッパー `bin/devbase`）

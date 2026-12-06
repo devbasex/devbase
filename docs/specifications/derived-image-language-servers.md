@@ -23,7 +23,7 @@
 ## 用語
 
 言語サーバ・言語サーバの置き場・言語サーバの組・uv のキャッシュ・派生イメージ・展開後の大きさの定義は
-[用語集: イメージの継承（`image-lineage`）](../glossary.md#イメージの継承image-lineage) にある。
+[用語集: イメージの継承（`image-lineage`）](../glossary/image-lineage.md) にある。
 
 ## 対象範囲
 
@@ -206,5 +206,5 @@ Node は base のものを使う。
 - [base イメージの中身の絞り込み（文書の除外と DinD の廃止）](base-image-contents.md)（派生イメージの一覧と文書の除外）
 - [base イメージの文字の描画と、文書を扱う道具](base-image-rendering.md)（ブラウザの派生イメージ）
 - [派生イメージの継承の連なりのビルド（直の親の読み方）](base-image-chain-build.md)
-- [用語集: イメージの継承（`image-lineage`）](../glossary.md#イメージの継承image-lineage)
+- [用語集: イメージの継承（`image-lineage`）](../glossary/image-lineage.md)
 - [コンテナ操作ガイド](../user/container-operations.md)

@@ -21,7 +21,7 @@ Dockerfile から直の親イメージを読む規則（直の親の読み方）
 ## 用語
 
 派生イメージ・単体ビルド・継承の連なり・直の親イメージ・直の親の読み方の定義は
-[用語集: イメージの継承（`image-lineage`）](../glossary.md#イメージの継承image-lineage) にある。
+[用語集: イメージの継承（`image-lineage`）](../glossary/image-lineage.md) にある。
 
 ## コンテキスト
 
@@ -449,6 +449,6 @@ compose の理由（`required variable MISSING is missing a value: need it` な�
 - [base イメージの文字の描画と、文書を扱う道具](base-image-rendering.md)（ブラウザの派生イメージ）
 - [位置引数の解決（プロジェクト名・イメージ名）](cli-argument-resolution.md)（名前の形 `is_single_segment_name`）
 - [開発サービス名の読み方（`DEV_SERVICE_NAME`）](dev-service-name.md)（`--service` で渡す名前の決め方）
-- [用語集: イメージの継承（`image-lineage`）](../glossary.md#イメージの継承image-lineage)
+- [用語集: イメージの継承（`image-lineage`）](../glossary/image-lineage.md)
 - [コンテナ操作ガイド](../user/container-operations.md)
 - 実装 PR: devbasex/devbase#427（#415）・devbasex/devbase#432（`--no-env-resolution`）

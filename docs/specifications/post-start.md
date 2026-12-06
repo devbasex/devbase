@@ -13,11 +13,11 @@
 
 ## 用語
 
-語の定義は [用語集: 起動の後の処理（`post-start`）](../glossary.md#起動の後の処理post-start) にある。
+語の定義は [用語集: 起動の後の処理（`post-start`）](../glossary/post-start.md) にある。
 使う語: 起動の後の処理・インスタンスごとの処理・起動の待ち・起動できたインスタンス・起動できなかったインスタンス・
 増やしたインスタンス・後処理の対象・起動の結果・起動できなかった理由・起動の後の処理の段・起動の後の処理のやり直し。
-開発サービス名は [Compose の構成（`compose`）](../glossary.md#compose-の構成compose)、窓と動いているインスタンスは
-[エディタで開く（`editor`）](../glossary.md#エディタで開くeditor) の語である。
+開発サービス名は [Compose の構成（`compose`）](../glossary/compose.md)、窓と動いているインスタンスは
+[エディタで開く（`editor`）](../glossary/editor.md) の語である。
 
 この仕様の変更は `post-start` のコンテキストで閉じる。`editor`（窓のタイトルの設定・VS Code Server の `bin` の所有者の直し・動いているインスタンスの調べ方）、
 `secret`（token の発行とコンテナへの書き込み）、`compose`（開発サービス名と生成物 `.docker-compose.scale.yml`）には
@@ -358,7 +358,7 @@ Deploy failed: Container startup failed: 1 of 2 instances did not become ready.
 
 ## 関連リンク
 
-- [用語集: 起動の後の処理（`post-start`）](../glossary.md#起動の後の処理post-start)
+- [用語集: 起動の後の処理（`post-start`）](../glossary/post-start.md)
 - [付随サービス群の後からの起動・停止（compose-profiles.md）](compose-profiles.md)（`scale` の段の順と `./deploy` のフックの環境変数）
 - [機密ストアの保存先の差し替え（secret-backend.md）](secret-backend.md)（`~/.vault-token` を書く経路）
 - [CLI リファレンス: project](../user/cli-reference/02-project.md)（`up`・`scale`・`post-start` の節）

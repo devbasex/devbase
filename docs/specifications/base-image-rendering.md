@@ -75,7 +75,7 @@ base に Chromium を残して依存パッケージだけを外す形は、依�
 
 ブラウザの語（ブラウザの置き場・Playwright の Chromium・システムの Chrome・snap スタブ・
 ブラウザの依存パッケージ・ブラウザの派生イメージ）と、追加の太さのフォント・派生イメージの定義は
-[用語集: ブラウザ（`browser`）](../glossary.md#ブラウザbrowser) にある。
+[用語集: ブラウザ（`browser`）](../glossary/browser.md) にある。
 
 ## 構成要素
 
@@ -494,7 +494,7 @@ base の展開後の大きさの全体の推移は [base イメージの中身�
 
 ## 関連リンク
 
-- [用語集: ブラウザ（`browser`）](../glossary.md#ブラウザbrowser)
+- [用語集: ブラウザ（`browser`）](../glossary/browser.md)
 - [base イメージの中身の絞り込み（文書の除外と DinD の廃止）](base-image-contents.md)
 - [コンテナ操作ガイド: 文字の描画と、文書を扱う道具](../user/container-operations.md#文字の描画と文書を扱う道具base-以降)
 - [AI CLI alias の読み込み](ai-cli-alias-loading.md)

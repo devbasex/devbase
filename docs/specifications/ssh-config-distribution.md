@@ -23,7 +23,7 @@ devbase は、手元の `~/.ssh/config` から選んだ `Host` の区画と、�
 
 語の定義は用語集にある。
 
-- [機密の置き場（`secret`）](../glossary.md#機密の置き場secret): 配布された ssh の設定・固定の AWS 環境・取り込みの選択
+- [機密の置き場（`secret`）](../glossary/secret.md): 配布された ssh の設定・固定の AWS 環境・取り込みの選択
 
 この文書は、`/persistent/ai`（`~/.ssh` の実体は中の `.ssh`）を「共通ボリューム」と書く。ホームのボリューム
 （`devbase_home_ubuntu`）で、全コンテナで共通である。`/etc` と `/usr/local` はどのボリュームにも載らず、コンテナの層にある。
