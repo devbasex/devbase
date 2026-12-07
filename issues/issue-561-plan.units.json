@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "issues": [561],
+  "tasks": [
+    {"id": "T1", "title": "置き場所の関数が負ける再現のテストを書く", "files": ["tests/containers/test_shellrc_dir.py"], "lines": 120, "criteria": ["561:1", "561:2", "561:3", "561:4", "561:5"], "after": []},
+    {"id": "T2", "title": "起動定義を関数にし、claude の定義を消す", "files": ["containers/base/ai-cli-aliases.sh", "tests/containers/test_ai_cli_aliases.py"], "lines": 140, "criteria": ["561:6", "561:7", "561:9", "561:10", "561:11", "561:12"], "after": ["T1"]},
+    {"id": "T3", "title": "仕様・利用者向け文書・CHANGELOG を変えた後の形に合わせる", "files": ["docs/specifications/ai-cli-alias-loading.md", "docs/specifications/shellrc-dir.md", "docs/user/container-operations.md", "docs/comparison.md", "CHANGELOG.md"], "lines": 120, "criteria": ["561:8", "561:13"], "after": ["T2"]}
+  ],
+  "units": [
+    {"name": "起動定義の関数化", "tasks": ["T1", "T2", "T3"], "after": []}
+  ]
+}
