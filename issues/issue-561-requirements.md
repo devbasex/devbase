@@ -114,7 +114,7 @@ claude is aliased to `claude --dangerously-skip-permissions'
 
 置き場所の定義が効く:
 
-- [ ] 1. 置き場所に `function claude { echo wrapped; }` を置き、起動定義・読み込み器の順に読んだ bash（対話シェルと同じく alias を展開するよう `shopt -s expand_aliases` を有効にしたもの）で `type claude` の 1 行目が `claude is a function` になり、`claude` を打つと `wrapped` が出る
+- [ ] 1. 置き場所に `function claude { echo wrapped; }` を置き、起動定義・読み込み器の順に bash で読む（対話シェルと同じく alias を展開するため `shopt -s expand_aliases` を有効にする）。そのシェルで `type claude` の 1 行目が `claude is a function` になり、`claude` を打つと `wrapped` が出る
 - [ ] 2. 置き場所に POSIX の形 `claude() { echo posix; }` を置いて同じく読むと、標準エラーに何も出ず、`claude` を打つと `posix` が出る
 - [ ] 3. 条件 1・2 が `claudb`・`gemini`・`codex`・`kiro`・`agy` の名前でも成り立つ
 - [ ] 4. 置き場所に `alias claude='echo relayed'` を置いたとき、今と同じく置き場所の alias が残る（退行しない）
