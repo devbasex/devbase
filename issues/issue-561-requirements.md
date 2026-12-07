@@ -150,7 +150,7 @@ claude is aliased to `claude --dangerously-skip-permissions'
 
 | 対象 | 影響 |
 | --- | --- |
-| 公開インタフェース | 対話シェルの `claude` などのコマンドの名前は変わらない。`claude` の既定のオプションは、設計の決定 2（定義の廃止を推奨。設計承認ゲートで決める）で変わる。廃止した場合、設定を書いていない利用者の `claude` で確認プロンプトが出るようになる（条件 7・8）。置き場所に置いた関数が効くようになる |
+| 公開インタフェース | 対話シェルの `claude` などのコマンドの名前は変わらない。`claude` の既定のオプションは、設計の決定 2（`claude` の起動定義の廃止。設計の推奨の案で、設計承認ゲートで決める）を承認すると変わり、退けると今と同じく `--dangerously-skip-permissions` が付く。廃止した場合、設定を書いていない利用者の `claude` で確認プロンプトが出るようになる（条件 7・8）。置き場所に置いた関数が効くようになる |
 | 直す前の影響 | これまで（直す前）は、NDF などのラッパーを使う利用者の `claude` が中継を通らなかった。回避は置き場所の `unalias claude` だった |
 | データ | 無い。利用者の設定ファイルを書き換えない |
 | 既存の振る舞い | 置き場所に置いたものごとに、下の表のとおり変わる |
@@ -162,9 +162,11 @@ claude is aliased to `claude --dangerously-skip-permissions'
 | 同じ名前の関数 | 6 つすべて | その関数が呼ばれるようになる |
 | 今の回避 `unalias claude 2>/dev/null \|\| true` | `claude` | 置いたままでも誤りは出ない（条件 5）。`claude` の定義を廃止する場合（決定 2）は、回避が要らなくなる |
 | 今の回避 `unalias claude 2>/dev/null \|\| true` | `claude`（決定 2 を退けて `claude` を関数で残す場合） | `unalias` は関数を外さない。置き場所の `unalias` を調べる処理（決定 6）の対象も 5 つの名前だけで、`claude` は調べない。そのため、ほかに `claude` の定義を置いていない利用者の `claude` には、`--dangerously-skip-permissions` がまた付く |
-| 同じ名前の alias（例 `alias gemini='gemini --model x'`） | `gemini` など 5 つの名前 | alias を展開した後の名前が、devbase が定義する同じ名前の関数を呼ぶ。そのため、これまで付かなかった固定オプションが付くようになる（決定 1 の代償）。条件 4 が確かめるのは置き場所の `claude` の alias が残ることで、この変化は条件 4 の退行として扱わない |
-| `unalias gemini` など | 5 つの名前 | これまでと同じく、固定オプションの付かない CLI を使い続けられる。devbase が置き場所の `unalias` を見つけ、その名前には関数を定義しないためである（決定 6） |
+| 同じ名前の alias（例 `alias gemini='gemini --model x'`） | `gemini` など 5 つの名前 | alias を展開した後の名前が、devbase が定義する同じ名前の関数を呼ぶ。そのため、これまで付かなかった固定オプションが付くようになる（決定 1「5 つの起動定義を alias から関数に変える」の代償）。条件 4 が確かめるのは置き場所の `claude` の alias が残ることで、この変化は条件 4 の退行として扱わない |
+| 同じ名前の alias（例 `alias claude='claude --model x'`） | `claude`（決定 2 を退けて `claude` を関数で残す場合） | 5 つの名前と同じく、alias を展開した後に devbase の `claude` の関数が使われ、`--dangerously-skip-permissions` が新たに付く。`alias claude='echo relayed'` のように別のコマンドへ展開する alias は、今と同じく効く（条件 4） |
+| `unalias gemini` など | 5 つの名前 | これまでと同じく、固定オプションの付かない CLI を使い続けられる。devbase の起動定義が、関数を定義する前に置き場所のファイルを調べ、`unalias` で挙がった名前には関数を定義しないためである（決定 6）。ただし、標準エラーを捨てずに `unalias gemini` と書いた場合は、外す alias も関数も無いので、シェルを開くたびに `not found` が出る（行を消すか `2>/dev/null \|\| true` を付ければ出ない） |
 | これから起動定義を外したい | 5 つの名前 | `unset -f <名前>` か、同じ名前の関数を置く。この書き方を変更履歴と利用者向けの案内に載せる |
+| これから起動定義を外したい | `claude`（決定 2 を退けて `claude` を関数で残す場合） | 5 つの名前と同じく、`unset -f claude` か、同じ名前の関数を置く |
 
 ## ドメインイベント
 
