@@ -39,6 +39,25 @@
 - **`devbase list` で停止中のプロジェクトを選んだとき、すぐに起動せず操作メニューを出すようにしました。**
   「起動」「スケール変更」「再ビルド」「プロジェクト設定変更」から選びます。先頭が「起動」なので、これまでの Enter 1 回の
   起動は Enter 2 回になります。停止中の「スケール変更」は `project.yml` の `scale` だけを書き換え、起動しません。
+- **AI CLI の起動定義を alias から関数にし、`claude` の定義をやめました（#561）。** これまで base イメージの
+  `alias claude='claude --dangerously-skip-permissions'` が、`~/.shellrc.d/` に置いた `claude` 関数（NDF の中継など）より
+  勝っていました。今後は、置き場所に置いた同じ名前の関数（`function <名前> { ... }` でも `<名前>() { ... }` でも）が勝ちます。
+  - **対話シェルの `claude` は、`--dangerously-skip-permissions` を付けずに素の Claude Code を起動します。** 設定を書いていないと、
+    ファイルの編集やコマンドの実行のたびに確認が出ます。これまでどおり確認を省くには、全コンテナで共通の
+    `~/.claude/settings.json` に `"permissions": {"defaultMode": "bypassPermissions"}` と `"skipDangerousModePermissionPrompt": true` を
+    書き足します（既にある `hooks` などは残します。devbase はこの設定を書きません）。対話シェルだけで戻すなら、置き場所に
+    `claude() { command claude --dangerously-skip-permissions "$@"; }` を置きます
+    （[コンテナ操作ガイド](docs/user/container-operations.md#claude-の確認プロンプト)）
+  - `claude` の起動定義を外すために置き場所へ置いた `unalias claude 2>/dev/null || true` のファイルは、要らなくなったので消して構いません
+    （置いたままでも誤りは出ません）
+  - `claudb`・`gemini`・`codex`・`kiro`・`agy` は今と同じ固定オプションで起動します。関数なので `unalias` では外れません。
+    新しく外すときは、置き場所に `unset -f <名前>` か同じ名前の関数（`gemini() { command gemini "$@"; }` など）を書きます。
+    置き場所に同じ名前の **alias** を置いた場合は、展開した後に起動定義の関数が呼ばれ、固定オプションが新たに付きます
+  - 置き場所の `*.sh` に `unalias <名前>`（`unalias -a` ならすべての名前）の行があれば、起動定義はその名前の関数を定義せず、
+    これまでどおり素の CLI が起動します。`2>/dev/null || true` を付けずに書いていると、シェルを開くたびに `not found` が出るので、
+    その行を `unset -f <名前>` に書き換えるか、`2>/dev/null || true` を付けてください
+  - **反映には `devbase build base --no-cache` が要ります。** `devbase up` だけでは反映されません。派生イメージも建て直し、
+    稼働中のコンテナは `devbase down` → `devbase up` で作り直してください
 
 ### Fixed
 - **VS Code の窓を再接続（Reload Window など）した後に、tmux の中の Claude Code で文字を選んでコピーすると固まる

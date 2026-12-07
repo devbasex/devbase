@@ -8,8 +8,11 @@ source し、PATH の先頭へ置いたスタブが受け取る引数と環境�
 
 - 起動定義は認証方式を決めない。``GOOGLE_GENAI_USE_VERTEXAI`` を設定する記述を持たず、
   環境の値をそのまま素通しする
-- 定義に ``$@`` を含まない。引数は alias の展開で末尾へ付く
+- 起動定義は関数で、引数を固定オプションの後ろへその順で渡す (#561)
 - 各 CLI が起動する実体と固定オプションが変わらない
+- ``claude`` を定義しない。確認プロンプトを省くかは Claude Code の利用者の設定に任せ、
+  devbase は初期の ``settings.json`` に ``bypassPermissions`` を書かない (#561 の決定 2・3)
+- ``command <名前>`` で素の CLI を起動できる
 """
 
 from __future__ import annotations
@@ -53,7 +56,6 @@ def test_dockerfile_creates_readable_alias_directory_before_copy():
 
 #: 定義名 -> (実体, 固定オプション)
 LAUNCHERS = {
-    "claude": ("claude", ["--dangerously-skip-permissions"]),
     "claudb": ("claude", ["--dangerously-skip-permissions"]),
     "gemini": ("gemini", ["--yolo"]),
     "codex": ("codex", ["--dangerously-bypass-approvals-and-sandbox"]),
@@ -92,11 +94,16 @@ def _run(script: str, tmp_path: Path, env: dict | None = None,
         k: v for k, v in os.environ.items()
         if not k.startswith(("GOOGLE_", "CLAUDE_", "AWS_", "DEVBASE_"))
     }
+    # 起動定義は置き場所 (~/.shellrc.d) の unalias を調べる。実の HOME を見せない
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    base["HOME"] = str(home)
     base["PATH"] = f"{bin_dir}:{base.get('PATH', '')}"
     base.update(env or {})
     return subprocess.run(
         ["bash", "-c", f'shopt -s expand_aliases; . "{ALIASES}"\n{script}'],
         capture_output=True, text=True, env=base,
+        stdin=subprocess.DEVNULL, timeout=60,
     )
 
 
@@ -158,23 +165,70 @@ def test_launcher_runs_without_arguments(tmp_path, name):
     assert _field(result, "ARGS") == " ".join(options)
 
 
-# ===========================================================================
-# AC5: 定義に $@ を含まない
-# ===========================================================================
+@pytest.mark.parametrize("name", sorted(LAUNCHERS))
+def test_launcher_keeps_argument_with_spaces(tmp_path, name):
+    """空白を含む引数は 1 つのまま渡る。"""
+    real, options = LAUNCHERS[name]
+    d = _stub_dir(tmp_path, real)
+    (d / real).write_text('#!/bin/sh\nprintf "ARGC:%s\\n" "$#"\n')
+    result = _run(f'{name} "a b"', tmp_path)
+
+    assert _field(result, "ARGC") == str(len(options) + 1)
+
 
 @pytest.mark.parametrize("name", sorted(LAUNCHERS))
-def test_definition_has_no_positional_parameters(tmp_path, name):
-    """alias の "$@" はシェルの位置パラメータに展開され、引数を渡す働きをしない。"""
-    result = _run(f'printf "ARGS:%s\\n" "$(alias {name})"', tmp_path)
-    definition = _field(result, "ARGS")
+def test_launcher_is_a_function(tmp_path, name):
+    """置き場所の同じ名前の関数が勝てるよう、起動定義は関数で定義する。"""
+    result = _run(f'echo "TYPE:$(type -t {name})"', tmp_path)
 
-    # 定義が読めていないと "$@" を含まないことが自明に成り立つため、先に確かめる
-    assert definition, f"{name} の定義を読めていない: {result.stderr}"
-    assert "$@" not in definition
+    assert _field(result, "TYPE") == "function"
 
 
-def test_aliases_file_has_no_positional_parameters():
-    assert "$@" not in _statements()
+@pytest.mark.parametrize("name", sorted(LAUNCHERS))
+def test_launcher_without_binary_returns_127(tmp_path, name):
+    """実体が無い PATH では、今の alias と同じく終了状態 127 を返す。"""
+    result = _run(f'PATH="{tmp_path / "empty"}"; {name}', tmp_path)
+
+    assert result.returncode == 127
+
+
+# ===========================================================================
+# #561: claude を定義しない・command で素の CLI を呼べる
+# ===========================================================================
+
+def test_claude_is_not_defined(tmp_path):
+    """claude は PATH 上の素の CLI を起動し、オプションを足さない。"""
+    result = _run('echo "TYPE:$(type -t claude)"; claude alpha', tmp_path,
+                  stubs=("claude",))
+
+    assert _field(result, "TYPE") == "file"
+    assert _field(result, "ARGS") == "alpha"
+
+
+def test_aliases_file_has_no_claude_definition():
+    statements = _statements()
+    assert "alias " not in statements
+    assert "claude()" not in statements
+    assert "function claude" not in statements
+
+
+def test_command_runs_plain_cli(tmp_path):
+    result = _run("command gemini x", tmp_path, stubs=("gemini",))
+
+    assert _field(result, "ARGS") == "x"
+
+
+def test_dockerfile_initial_settings_has_no_bypass_permissions():
+    """初期の settings.json は hooks だけで、確認を省く設定を書かない (決定 3)。"""
+    lines = [line for line in DOCKERFILE.read_text().splitlines()
+             if "~/.claude/settings.json" in line and ">" in line]
+
+    assert lines, "初期の settings.json を書く行が見つからない"
+    for line in lines:
+        assert '"hooks"' in line
+        assert "bypassPermissions" not in line
+        assert "skipDangerousModePermissionPrompt" not in line
+        assert "defaultMode" not in line
 
 
 # ===========================================================================
