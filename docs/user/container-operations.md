@@ -627,11 +627,12 @@ bash-language-server などの言語サーバは Bash の診断を `shellcheck` 
 
 ### AI CLI エイリアス
 
-base イメージ以降（snapshot を除くすべての標準イメージ）のコンテナ内では、以下の AI CLI ツールがエイリアスとして利用可能です。
+base イメージ以降（snapshot を除くすべての標準イメージ）のコンテナ内では、以下の AI CLI ツールを
+確認プロンプトを省くモードで起動するコマンドが使えます（定義は[AI CLI の起動定義](#ai-cli-の起動定義)）。
+`claude` は devbase が定義せず、素の Claude Code が起動します（[claude の確認プロンプト](#claude-の確認プロンプト)）。
 
-| エイリアス | ツール | モード | 説明 |
+| コマンド | ツール | モード | 説明 |
 |-----------|-------|--------|------|
-| `claude` | Claude Code | skip-permissions | Anthropic の AI コーディングアシスタント |
 | `claudb` | Claude Code (AWS Bedrock) | Opus 4.6 / us-west-2 | AWS Bedrock 経由の Claude |
 | `gemini` | Gemini CLI | yolo mode | Google の AI アシスタント |
 | `codex` | Codex CLI | bypass-approvals | OpenAI の AI コーディングツール |
@@ -640,7 +641,7 @@ base イメージ以降（snapshot を除くすべての標準イメージ）の
 
 ```bash
 # コンテナ内での使用例
-claude "このコードをレビューして"
+claudb "このコードをレビューして"
 gemini "テストを書いて"
 codex "リファクタリングして"
 ```
@@ -648,11 +649,10 @@ codex "リファクタリングして"
 ## AI CLI の起動定義
 
 コンテナの対話シェルでは、各 AI CLI が確認プロンプトを省くオプション付きで起動します。
-定義は `/etc/devbase/ai-cli-aliases.sh` にあり、`~/.bashrc` から読み込まれます。
+定義は `/etc/devbase/ai-cli-aliases.sh` にある関数で、`~/.bashrc` から読み込まれます。
 
 | コマンド | 起動するもの |
 |---------|-------------|
-| `claude` | `claude --dangerously-skip-permissions` |
 | `claudb` | `claude --dangerously-skip-permissions`（Amazon Bedrock 経由。`CLAUDE_CODE_USE_BEDROCK=1` / `AWS_REGION=us-west-2` を前置） |
 | `gemini` | `gemini --yolo` |
 | `codex` | `codex --dangerously-bypass-approvals-and-sandbox` |
@@ -661,6 +661,51 @@ codex "リファクタリングして"
 
 引数はそのまま後ろへ渡ります（`gemini "テストを書いて"` は `gemini --yolo "テストを書いて"`）。
 素の CLI を使いたいときは `command gemini ...` のように `command` を前置します。
+
+起動定義を外したいときや、オプションを変えたいときは、[作り直しても残るシェルの設定](#作り直しても残るシェルの設定)の
+置き場所に、同じ名前の関数か `unset -f` を書きます。
+
+```bash
+cat > ~/.shellrc.d/no-yolo.sh <<'SH'
+gemini() { command gemini --model x "$@"; }   # 固定オプションを付けずに起動する
+unset -f codex                                 # 起動定義を外し、素の codex を使う
+SH
+```
+
+- 起動定義は関数なので、`unalias gemini` では外れません。同じ名前の **alias** を置くと、展開した後に起動定義の
+  関数が呼ばれ、固定オプションが付きます（`alias gemini='gemini --model x'` なら `gemini --yolo --model x`）
+- これまでの書き方の `unalias <名前>` が置き場所の `*.sh` にあれば、起動定義はその名前の関数を定義せず、
+  素の CLI が起動します（`unalias -a` ならすべての名前）。外していた固定オプションが、建て直しで黙って戻ることはありません。
+  `2>/dev/null || true` を付けずに `unalias gemini` と書いていると、シェルを開くたびに `not found` が出ます。
+  行を消して `unset -f gemini` に書き換えるか、`2>/dev/null || true` を付けてください
+
+### claude の確認プロンプト
+
+**devbase は `claude` を定義しません。** 対話シェルの `claude` は素の Claude Code を起動し、ファイルの編集や
+コマンドの実行の前に確認を求めるかは、Claude Code の利用者の設定で決まります。この設定は端末・VS Code の拡張・
+`claude -p`・ラッパーのどの起動にも同じに効きます。以前の base イメージの `claude` は `--dangerously-skip-permissions`
+を付けて起動していました。同じ使い方を続けるには、`~/.claude/settings.json` に次の 2 つを書きます。
+
+```json
+{
+  "permissions": {
+    "defaultMode": "bypassPermissions"
+  },
+  "skipDangerousModePermissionPrompt": true
+}
+```
+
+- `~/.claude/settings.json` は共通のボリューム（`/persistent/ai`）にあり、**全コンテナで共通**です。既にある設定
+  （`hooks` など）は残したまま、キーを足してください
+- `bypassPermissions` は利用者の設定（`~/.claude/settings.json`）か管理の設定からだけ効き、プロジェクトの `.claude/settings.json` からは効きません
+- devbase はこの設定を書きません。書かなければ、`claude` は操作のたびに確認を求めます
+- 対話シェルの `claude` だけでオプションを付けたいときは、置き場所に
+  `claude() { command claude --dangerously-skip-permissions "$@"; }` を置いても戻せます
+- これまで `claude` の起動定義を外すために置き場所へ置いていた `unalias claude 2>/dev/null || true` のファイルは、
+  置いたままでも誤りは出ません。要らなくなったので消して構いません
+
+**起動定義の変更の反映には `devbase build base --no-cache` が要ります。** `devbase up` だけでは反映されません（起動定義はイメージの中にあります）。派生イメージを使うプロジェクトはその派生イメージも建て直します。
+建て直した後、稼働中のコンテナは `devbase down` → `devbase up` で作り直してください。
 
 ### gemini の認証方式
 
@@ -709,7 +754,7 @@ SH
 | 実体 | `/persistent/group/.shellrc.d/`。**同じアカウントグループのコンテナすべて**で同じ設定が効き、別のグループには効かない |
 | パス | 環境変数 `DEVBASE_SHELLRC_DIR`（`/home/ubuntu/.shellrc.d`）。`docker exec` の非対話の処理からも見える。設定を足すツールはこの変数の指す先へ 1 ファイル置き、`~/.bashrc` を書き換えない |
 | 読まれるもの | 置き場所の直下の、名前が `.sh` で終わるファイル。サブディレクトリの中・`.` で始まる名前・他の拡張子は読まない |
-| 読む順 | ファイル名の昇順。[AI CLI の起動定義](#ai-cli-の起動定義)の**後**に読むので、同じ名前の alias（`claude` など）は置き場所の定義が勝つ |
+| 読む順 | ファイル名の昇順。[AI CLI の起動定義](#ai-cli-の起動定義)の**後**に読むので、同じ名前の関数は置き場所の定義が勝つ。`claude` は devbase が定義しないので、置いた alias も関数も効く。起動定義の 5 つの名前の alias は、展開した後に起動定義の関数が呼ばれる（外し方は[AI CLI の起動定義](#ai-cli-の起動定義)） |
 | 読まれる時点 | 対話の bash の起動時だけ。スクリプトや `docker exec ... bash -c` などの非対話の処理では読まれない |
 | 誤り | ファイルの中の構文・実行のエラーは標準エラーに出て、次のファイルへ進む。読み取り権限の無いファイル・リンク切れの symlink は、何も出さずに飛ばす |
 

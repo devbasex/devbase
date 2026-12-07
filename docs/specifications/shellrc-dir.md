@@ -104,8 +104,18 @@ devbase が外へ約束するのは、環境変数 `DEVBASE_SHELLRC_DIR` と、�
   拡張子の無い名前、`*.sh` という名前のディレクトリ
 - 順序はグロブの展開順（ファイル名の昇順）。同じ alias を複数のファイルが定義すると、後ろの
   ファイルの定義が残る
-- `ai-cli-aliases.sh` の**後**に読むので、同じ名前の alias（`claude` など）は置き場所の定義が
-  devbase の定義より勝つ
+- `ai-cli-aliases.sh`（AI CLI の起動定義）の**後**に読む。起動定義は `claudb`・`gemini`・`codex`・`kiro`・`agy`
+  を関数で定義し、`claude` は定義しない（[AI CLI alias の読み込み](ai-cli-alias-loading.md)）。置き場所の定義との
+  優先の関係は次のとおり
+  - 同じ名前の**関数**（`function <名前> { ... }` でも `<名前>() { ... }` でも）は、置き場所の定義が
+    devbase の定義より勝つ
+  - `claude` の alias（例 `alias claude='echo relayed'`）は、devbase が `claude` を定義しないので置き場所の alias が効く
+  - 5 つの名前の **alias** は、展開した後に起動定義の関数が呼ばれ、固定オプションが付く
+    （`alias gemini='gemini --model x'` なら `gemini --yolo --model x`）。起動定義を外すには、
+    `unset -f <名前>` か同じ名前の関数を置く
+  - 置き場所の `*.sh` に `unalias <名前>`（`unalias -a` ならすべて）を含む行があると、起動定義はその名前の
+    関数を定義しない。`unalias` は関数を外さないので、これまで置き場所の `unalias` で固定オプションを外していた
+    利用者に、オプションが黙って戻らないようにするためである。定義しなかった名前は素の CLI を起動する
 - ディレクトリ名・ファイル名に空白やグロブ文字（`[x]` / `*`）が含まれても、単語分割も再展開も
   されずに読む
 
@@ -203,6 +213,14 @@ entrypoint（開発ユーザーで走る）が既存の `devbase_ensure_entry` �
 - 読めないファイルとリンク切れの symlink が、何も出さずに飛ばされ、後ろのファイルが読まれ、
   終了状態 0 であること
 - `ai-cli-aliases.sh` の後に読み込み器を source すると、置き場所の `alias claude` が残ること
+- `ai-cli-aliases.sh` の後に読み込み器を source すると、置き場所の `function <名前> { ... }` と
+  `<名前>() { ... }` が `claude`・`claudb`・`gemini`・`codex`・`kiro`・`agy` で呼ばれ、標準エラーが空であること
+- 置き場所の `unalias claude 2>/dev/null || true` で、標準エラーが空・直後の `$?` が 0 であること
+- 置き場所の `unalias gemini 2>/dev/null || true`（引用符で囲む書き方・`eval`・改行の無い最後の行・行末の `\r` を含む）で
+  `gemini` だけが関数にならず、スタブに固定オプションが付かないこと。`unalias -a` で 5 つとも関数にならないこと。
+  `#` で始まる行・`unalias` を含まない行・`.` で始まる名前と他の拡張子のファイルでは関数のままであること。
+  `DEVBASE_SHELLRC_DIR` が指す先を調べること。置き場所の `unset -f gemini` の後は素の CLI が起動すること。
+  起動定義が調べた後も `failglob`・`dotglob` が利用者の状態のままで、`__devbase_` で始まる変数が残らないこと
 - 読み込みの後に `__devbase_` で始まる変数が残らず、先に置いた `f` の値が変わらないこと
 - 変数が指す場所を読むこと。変数が空・未設定なら `$HOME/.shellrc.d` を読むこと。変数が指す先が
   無いときは `$HOME/.shellrc.d` へ戻らず、何も出さないこと
@@ -221,7 +239,7 @@ entrypoint（開発ユーザーで走る）が既存の `devbase_ensure_entry` �
 - 片方のグループの置き場所に置いたファイルが、もう片方のグループの置き場所から見えないこと
 - 既存の分類 A・B のエントリの張り先が変わらず、どのグループでも `/persistent/ai` から取り込まないこと
 
-既存の `tests/containers/test_ai_cli_aliases.py` が通り、起動定義と起動オプションが変わらない
+`tests/containers/test_ai_cli_aliases.py` が通り、起動定義の実体と起動オプションが変わらない
 ことも確かめる。
 
 建てたイメージで手で確かめる観点（CI はイメージを建てないため、CI では確かめない）:

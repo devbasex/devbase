@@ -214,7 +214,7 @@ public な devbase 本体に、private な extension を**重ねるだけ**で�
 
 ### 7.4 AI CLI 同梱と封じ込め
 
-`claude` / `codex` / `gemini` / `kiro` / `agy` をベースイメージに同梱。`--dangerously-skip-permissions` 等の危険モードもコンテナ境界で**ホストに波及しない**。
+`claude` / `codex` / `gemini` / `kiro` / `agy` をベースイメージに同梱。`codex` / `gemini` / `kiro` / `agy` と Bedrock 経由の `claudb` は確認を省く危険モード（`--yolo` 等）で起動し、`claude` は Claude Code の利用者の設定（`~/.claude/settings.json` の `permissions.defaultMode`）に従う。危険モードもコンテナ境界で**ホストに波及しない**。
 
 ---
 
