@@ -45,6 +45,8 @@ def _run(script: str, home: Path, env: dict | None = None,
     return subprocess.run(
         [BASH, "-c", f'shopt -s expand_aliases\n{before}\n. "{LOADER}"\n{script}'],
         capture_output=True, text=True, env=base,
+        # 置き場所の定義が負けたときに実の AI CLI が対話で待たないよう、入力を切る
+        stdin=subprocess.DEVNULL, timeout=60,
     )
 
 
@@ -256,6 +258,219 @@ def test_directory_alias_wins_over_launcher_definition(home, rcdir):
     result = _run("alias claude", home, before=f'. "{ALIASES}"')
 
     assert _alias(result, "claude") == "alias claude='echo relayed'"
+
+
+# ===========================================================================
+# #561: 置き場所の関数が起動定義より勝つ・置き場所の unalias で外した名前を
+# 起動定義が定義しない
+# ===========================================================================
+
+#: 置き場所が上書きできるべき名前。claude は起動定義が持たない名前、残りは
+#: 起動定義が関数で定義する名前
+OVERRIDABLE = ["claude", "claudb", "gemini", "codex", "kiro", "agy"]
+#: 起動定義が関数で定義する名前 -> 実体
+LAUNCHERS = {
+    "claudb": "claude",
+    "gemini": "gemini",
+    "codex": "codex",
+    "kiro": "kiro-cli",
+    "agy": "agy",
+}
+#: 実の CLI を起動させないため、どのテストでも PATH の先頭に置く実体の名前
+ALL_REALS = ("claude", "gemini", "codex", "kiro-cli", "agy")
+
+
+def _stub_path(tmp_path: Path, *names: str) -> str:
+    """受け取った引数を ``ARGS:`` で出すスタブを置き、PATH の値を返す。"""
+    d = tmp_path / "bin"
+    d.mkdir(exist_ok=True)
+    for name in names:
+        stub = d / name
+        stub.write_text('#!/bin/sh\nprintf "ARGS:%s\\n" "$*"\n')
+        stub.chmod(0o755)
+    return f"{d}:{os.environ.get('PATH', '')}"
+
+
+def _types(result: subprocess.CompletedProcess) -> dict[str, str]:
+    """``TYPE:<名前>=<type -t の結果>`` の行を辞書にする。"""
+    out = {}
+    for line in result.stdout.splitlines():
+        if line.startswith("TYPE:"):
+            name, _, kind = line[len("TYPE:"):].partition("=")
+            out[name] = kind
+    return out
+
+
+SHOW_TYPES = "".join(
+    f'echo "TYPE:{n}=$(type -t {n})"; ' for n in LAUNCHERS
+)
+
+
+@pytest.mark.parametrize("name", OVERRIDABLE)
+def test_directory_function_keyword_wins_over_launcher(home, rcdir, tmp_path, name):
+    """受け入れ条件 1・3: ``function <名前> { ... }`` が呼ばれる。"""
+    (rcdir / "ndf.sh").write_text(f"function {name} {{ echo wrapped; }}\n")
+
+    result = _run(f"type {name}; {name}", home, before=f'. "{ALIASES}"',
+                  path=_stub_path(tmp_path, *ALL_REALS))
+
+    lines = result.stdout.splitlines()
+    assert lines[0] == f"{name} is a function", result.stdout
+    assert lines[-1] == "wrapped"
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("name", OVERRIDABLE)
+def test_directory_posix_function_wins_over_launcher(home, rcdir, tmp_path, name):
+    """受け入れ条件 2・3: POSIX の形 ``<名前>() { ... }`` が誤りなく呼ばれる。"""
+    (rcdir / "ndf.sh").write_text(f"{name}() {{ echo posix; }}\n")
+
+    result = _run(name, home, before=f'. "{ALIASES}"',
+                  path=_stub_path(tmp_path, *ALL_REALS))
+
+    assert result.stdout.splitlines() == ["posix"]
+    assert result.stderr == ""
+
+
+def test_directory_unalias_claude_is_silent(home, rcdir):
+    """受け入れ条件 5: 利用者の今の回避が誤りを出さず、終了状態 0 を残す。"""
+    (rcdir / "unalias-claude.sh").write_text("unalias claude 2>/dev/null || true\n")
+
+    result = _run('echo "rc=$?"', home, before=f'. "{ALIASES}"')
+
+    assert result.stdout == "rc=0\n"
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("line", [
+    "unalias gemini 2>/dev/null || true",
+    'unalias "gemini" 2>/dev/null || true',
+    "unalias 'gemini' 2>/dev/null || true",
+    "  unalias gemini>/dev/null 2>&1 || true",
+    'eval "unalias gemini" 2>/dev/null || true',
+])
+def test_directory_unalias_keeps_only_that_name_plain(home, rcdir, tmp_path, line):
+    """決定 6: 置き場所が unalias で挙げた名前だけ関数を定義せず、素の CLI が起動する。"""
+    (rcdir / "no-yolo.sh").write_text(f"{line}\n")
+
+    result = _run(f'echo "rc=$?"; {SHOW_TYPES} gemini alpha', home,
+                  before=f'. "{ALIASES}"', path=_stub_path(tmp_path, "gemini"))
+
+    assert result.stderr == ""
+    assert result.stdout.splitlines()[0] == "rc=0"
+    assert _types(result) == {
+        "claudb": "function", "gemini": "file", "codex": "function",
+        "kiro": "function", "agy": "function",
+    }
+    assert "ARGS:alpha" in result.stdout.splitlines()
+
+
+@pytest.mark.parametrize("content", [
+    "unalias gemini",  # 最後の行に改行が無い
+    "unalias gemini\r\n",  # 行末が \r
+    ":\nunalias gemini 2>/dev/null; :\n",
+])
+def test_directory_unalias_variants_are_detected(home, rcdir, content):
+    (rcdir / "no-yolo.sh").write_text(content, newline="")
+
+    result = _run(SHOW_TYPES, home, before=f'. "{ALIASES}"')
+
+    # PATH に実体が無ければ空、あれば file。どちらも関数ではない
+    assert _types(result)["gemini"] != "function"
+    assert _types(result)["codex"] == "function"
+
+
+@pytest.mark.parametrize("line", [
+    "unalias -a",
+    "unalias -a 2>/dev/null || true",
+    'eval "unalias -a"',
+    "unalias -a;",
+])
+def test_directory_unalias_all_keeps_every_name_plain(home, rcdir, line):
+    (rcdir / "plain.sh").write_text(f"{line}\n")
+
+    result = _run(SHOW_TYPES, home, before=f'. "{ALIASES}"')
+
+    assert "function" not in _types(result).values()
+    assert len(_types(result)) == len(LAUNCHERS)
+    assert result.returncode == 0
+
+
+@pytest.mark.parametrize("content", [
+    "# unalias gemini\n",
+    "   # unalias -a\n",
+    "alias gemini2='echo x'\n",
+    "unalias --abc foo 2>/dev/null || true\n",
+    "unalias claude 2>/dev/null || true\n",
+])
+def test_directory_lines_that_do_not_unalias_a_launcher_keep_functions(home, rcdir, content):
+    """コメントの行・unalias を含まない行・別の名前の unalias では関数を定義する。"""
+    (rcdir / "x.sh").write_text(content)
+
+    result = _run(SHOW_TYPES, home, before=f'. "{ALIASES}"')
+
+    assert set(_types(result).values()) == {"function"}
+
+
+@pytest.mark.parametrize("name", ["x.txt", ".hidden.sh"])
+def test_unalias_in_files_the_loader_does_not_read_is_ignored(home, rcdir, name):
+    """読み込み器が読まないファイルの unalias では、関数を定義する。"""
+    (rcdir / name).write_text("unalias gemini\n")
+
+    result = _run(SHOW_TYPES, home, before=f'shopt -s dotglob; . "{ALIASES}"')
+
+    assert _types(result)["gemini"] == "function"
+
+
+def test_unalias_is_read_from_variable_directory(home, rcdir, tmp_path):
+    """DEVBASE_SHELLRC_DIR で別のディレクトリを指したときはそちらを調べる。"""
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "a.sh").write_text("unalias codex 2>/dev/null || true\n")
+    (rcdir / "a.sh").write_text("unalias gemini 2>/dev/null || true\n")
+
+    result = _run(SHOW_TYPES, home, before=f'. "{ALIASES}"',
+                  env={"DEVBASE_SHELLRC_DIR": str(other)})
+
+    assert _types(result)["codex"] != "function"
+    assert _types(result)["gemini"] == "function"
+
+
+def test_directory_unset_f_removes_launcher(home, rcdir, tmp_path):
+    """置き場所の ``unset -f gemini`` の後は素の CLI が起動する。"""
+    (rcdir / "plain.sh").write_text("unset -f gemini\n")
+
+    result = _run(f"{SHOW_TYPES} gemini alpha", home, before=f'. "{ALIASES}"',
+                  path=_stub_path(tmp_path, "gemini"))
+
+    assert _types(result)["gemini"] == "file"
+    assert "ARGS:alpha" in result.stdout.splitlines()
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("before", ["", "shopt -s failglob dotglob"])
+def test_launcher_scan_keeps_glob_options_and_variables(home, rcdir, before):
+    """起動定義が置き場所を調べても、glob の状態と変数をシェルに残さない。"""
+    (rcdir / "a.sh").write_text("unalias gemini 2>/dev/null || true\n")
+
+    result = _run(f"{SHOW}; compgen -v __devbase_ || true", home,
+                  before=f'{before}\n. "{ALIASES}"')
+
+    on = "on" if before else "off"
+    assert result.stdout.splitlines() == [f"fg={on}", f"dg={on}"]
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("state", ["missing", "empty"])
+def test_launcher_scan_without_directory_defines_all(home, state):
+    if state == "empty":
+        (home / ".shellrc.d").mkdir()
+
+    result = _run(f'echo "rc=$?"; {SHOW_TYPES}', home, before=f'. "{ALIASES}"')
+
+    assert result.stdout.splitlines()[0] == "rc=0"
+    assert set(_types(result).values()) == {"function"}
+    assert result.stderr == ""
 
 
 # ===========================================================================
