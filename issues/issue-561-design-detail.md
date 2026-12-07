@@ -61,7 +61,7 @@ CHANGELOG.md                 # 変更
 
 ### 置き場所の `unalias` を調べる処理（決定 6）
 
-関数を定義する前に、ファイルの最上位で次の順に処理する。関数にしないのは、利用者のシェルに補助の関数の名前を残さないためである。
+これまで利用者は、置き場所に `unalias gemini` などを書いて起動定義の alias を外せた。関数に変えると `unalias` は関数を外さないので、外していた固定オプションが黙って戻る。これを防ぐため、関数を定義する前に、ファイルの最上位で次の順に置き場所を調べる。この処理を関数にしないのは、利用者のシェルに補助の関数の名前を残さないためである。
 
 1. 置き場所のディレクトリを `${DEVBASE_SHELLRC_DIR:-$HOME/.shellrc.d}` で決める。ディレクトリが無ければ何もせず、5 つとも定義する
 2. 読み込み器（`shellrc-dir.sh`）と同じく、`failglob` と `dotglob` を控えてから切り、直下の `*.sh` を配列に挙げ、控えた状態へ戻す
@@ -96,4 +96,4 @@ CHANGELOG.md                 # 変更
 | `claude`（定義しない） | 起動定義だけを読んで `type -t claude` が `file` を返し（`PATH` に置いたスタブが呼ばれる）、`claude alpha` がスタブに `alpha` だけを渡す | — | — |
 | 置き場所との組み合わせ | 置き場所の `function <名前> { ... }` と `<名前>() { ... }` が 6 つの名前で呼ばれ、標準エラーが空 | 置き場所の `unalias claude 2>/dev/null \|\| true` で標準エラーが空・終了状態 0。置き場所の `unalias gemini 2>/dev/null \|\| true` で標準エラーが空・終了状態 0、`type -t gemini` が `file` で、スタブに固定オプションが付かず、ほかの 4 つは `function` のまま。`unalias -a` で 5 つとも `file`。`# unalias gemini` の行だけでは `function` のまま。最後の行に改行の無い `unalias gemini` でも `file`。引用符で囲んだ `unalias "gemini" 2>/dev/null \|\| true` と、行末が `\r` の `unalias gemini` でも `file`。`DEVBASE_SHELLRC_DIR` で別のディレクトリを指したときはそちらを調べる。置き場所の `unset -f gemini` の後は `type -t gemini` が `file` で、スタブに固定オプションが付かない | — |
 | `command` | `command gemini x` がスタブに `x` だけを渡す | — | — |
-| Dockerfile（変えない） | イメージが `~/.claude/settings.json` の初期の中身を書く行が hooks だけを持ち、`bypassPermissions` を含まない。決定 3（devbase は設定へ書かない）を今の状態のままテストで固定する | — | — |
+| Dockerfile（変えない） | Dockerfile で `~/.claude/settings.json` の初期の中身を書く行には hooks の設定だけがあり、`bypassPermissions` を含まないことを確かめる。決定 3（確認を省く設定を devbase は `settings.json` に書かない）が今の Dockerfile のまま守られていることを、テストで固定する | — | — |
