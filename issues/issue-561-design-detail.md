@@ -28,12 +28,12 @@ CHANGELOG.md                 # 変更
 | --- | --- | --- | --- | --- | --- |
 | `containers/base/ai-cli-aliases.sh` | 変更 | 対話シェルで 5 つの AI CLI を固定オプション付きで起動する関数を定義する | 無し（シェルの組み込みと、`PATH` 上の CLI の実行ファイル。以下「実体」） | シェルの断片 | 5 つの関数 `claudb`・`gemini`・`codex`・`kiro`・`agy`（どれも新設。名前は今の alias と同じ） |
 | `tests/containers/test_ai_cli_aliases.py` | 変更 | 起動定義の形と起動の振る舞いを Docker 無しで固定する | `ai-cli-aliases.sh`・`Dockerfile` | テストのモジュール | 名前ごとの起動を並べたテストの表の更新、`claude` を定義しないこと・`command` で素の CLI を呼べることのテスト |
-| `tests/containers/test_shellrc_dir.py` | 変更 | 置き場所の定義と起動定義の優先の関係を固定する | `ai-cli-aliases.sh`・`shellrc-dir.sh` | テストのモジュール | 置き場所の関数（2 つの書き方）が 6 つの名前（`claude` と 5 つの関数の名前）で起動定義より優先されること、`unalias` の回避が誤りを出さないことのテスト |
+| `tests/containers/test_shellrc_dir.py` | 変更 | 置き場所の定義と起動定義の優先の関係を固定する | `ai-cli-aliases.sh`・`shellrc-dir.sh` | テストのモジュール | 置き場所の関数（2 つの書き方）が 6 つの名前（`claude` と 5 つの関数の名前）で起動定義より優先されること、`unalias claude` の回避が誤りを出さないこと、5 つの名前では `unalias` の後も関数が残り `unset -f` で外れることのテスト |
 | `docs/specifications/ai-cli-alias-loading.md` | 変更 | 起動定義の形と `claude` を持たないことを確定仕様に書く | — | 文書 | — |
 | `docs/specifications/shellrc-dir.md` | 変更 | 「同じ名前の alias は置き場所が勝つ」を、関数と alias の場合に分けて書き直す | — | 文書 | — |
 | `docs/user/container-operations.md` | 変更 | 2 つの表から `claude` を外し、確認を省く設定の書き方と、起動定義の外し方を書く | — | 文書 | — |
 | `docs/comparison.md` | 変更 | `--dangerously-skip-permissions` を既定で付けると読める 217 行目を、`claude` は Claude Code の利用者の設定（`~/.claude/settings.json` の `permissions.defaultMode`）に従うと直す | — | 文書 | — |
-| `CHANGELOG.md` | 変更 | `[Unreleased]` に、変わること・設定の書き方・利用者が置いた回避のファイル（`unalias claude` を書いた置き場所のファイル）を消してよいことを書く | — | 文書 | — |
+| `CHANGELOG.md` | 変更 | `[Unreleased]` に、変わること・設定の書き方・利用者が置いた回避のファイル（`unalias claude` を書いた置き場所のファイル）を消してよいことを書く。5 つの名前（`claudb`・`gemini`・`codex`・`kiro`・`agy`）では置き場所の `unalias <名前>` が効かなくなり固定オプションが付くこと、`unset -f <名前>` か同じ名前の関数へ書き換えることも書く | — | 文書 | — |
 
 ## 起動定義の関数
 
@@ -78,6 +78,6 @@ CHANGELOG.md                 # 変更
 | --- | --- | --- | --- |
 | 5 つの関数 | 引数 `alpha beta` が固定オプションの後ろに順に並ぶ。`claudb` だけが前に付ける環境変数を持つ | 引数なしで固定オプションだけで起動する。空白を含む引数が 1 つのまま渡る | 実体の無い `PATH` で終了状態が 127 |
 | `claude`（定義しない） | 起動定義だけを読んで `type -t claude` が `file` を返し（`PATH` に置いたスタブが呼ばれる）、`claude alpha` がスタブに `alpha` だけを渡す | — | — |
-| 置き場所との組み合わせ | 置き場所の `function <名前> { ... }` と `<名前>() { ... }` が 6 つの名前で呼ばれ、標準エラーが空 | 置き場所の `unalias claude 2>/dev/null \|\| true` で標準エラーが空・終了状態 0 | — |
+| 置き場所との組み合わせ | 置き場所の `function <名前> { ... }` と `<名前>() { ... }` が 6 つの名前で呼ばれ、標準エラーが空 | 置き場所の `unalias claude 2>/dev/null \|\| true` で標準エラーが空・終了状態 0。置き場所の `unalias gemini 2>/dev/null \|\| true` の後も `type -t gemini` が `function` のまま。置き場所の `unset -f gemini` の後は `type -t gemini` が `file` で、スタブに固定オプションが付かない | — |
 | `command` | `command gemini x` がスタブに `x` だけを渡す | — | — |
 | Dockerfile（変えない） | イメージが `~/.claude/settings.json` の初期の中身を書く行が hooks だけを持ち、`bypassPermissions` を含まない。決定 3（devbase は設定へ書かない）を今の状態のままテストで固定する | — | — |

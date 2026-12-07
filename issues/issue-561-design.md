@@ -58,6 +58,7 @@ flowchart LR
 - 採らなかった案: 同じ名前の定義が既にあれば定義しないようにし、読む順を入れ替える（`shellrc-dir.md` が公開した仕様「起動定義の後に読む」を変える。置き場所のファイルが起動定義の後で `unalias` などを打つ今の使い方が効かなくなる）
 - 採らなかった案: alias のまま残し、置き場所で `unalias` する方法を文書に書く（根本原因が残り、ラッパーごとに `unalias` を置く手間と、POSIX の形の関数定義が構文の誤りになることが残る）
 - 代償: これまでは、置き場所に同じ名前の **alias** を置くと起動定義の alias を置き換え、固定オプションは付かなかった（`gemini --model x hi`）。この設計では、置き場所の alias を展開した後に起動定義の関数が呼ばれるので、5 つの名前では固定オプションが新たに付く（実測: `alias gemini='gemini --model x'` で `gemini --yolo --model x hi`）。起動定義を外すには `unset -f <名前>` か同じ名前の関数を使う。文書と `shellrc-dir.md` にこの違いを書く
+- 代償: 置き場所の `unalias <名前>` も、5 つの名前では起動定義を外せなくなる。これまでは、置き場所に `unalias codex 2>/dev/null || true` などを置くと起動定義の alias が外れ、素の CLI が起動していた。この設計では、`unalias` は関数を外さないので、関数が残る。そのため、利用者が外したはずの固定オプション（`--yolo`・`--dangerously-bypass-approvals-and-sandbox`・`--trust-all-tools`・`--dangerously-skip-permissions`）が、何も表示されずに再び付く（実測: bash 5.2.21 で関数を定義した後に `unalias gemini` を打つと、`unalias: gemini: not found` を出して終了状態 1 を返し、`type -t gemini` は `function` のまま）。外す方法は `unset -f <名前>` か同じ名前の関数に統一し、CHANGELOG と利用者向け文書に書き換え方を載せる
 - 作り方: 標準（POSIX のシェルの仕様）に倣う
 - 比べた候補: STD1 / STD2
 - 根拠: Value 2「利用者やツールが足した設定の置き場を用意し、作り直しでも残す」（MVV バージョン 1）
@@ -97,7 +98,7 @@ flowchart LR
 - 理由: 名前は `~/.bashrc` の行・Dockerfile・CI の ShellCheck の対象・3 つのテスト・4 つの仕様と利用者向け文書が指す。利用者も `/etc/devbase/ai-cli-aliases.sh` を読んで定義を確かめる。変えると、建て直す前のコンテナと後のコンテナで見るパスが分かれる
 - 採らなかった案: `ai-cli-launchers.sh` などへ改名する（中身と名前は合うが、上の参照すべてと `~/.bashrc` の行が変わり、変更の範囲が不具合の直しを超える）
 - 代償: ファイル名と中身（関数）が合わない。仕様の題も「AI CLI alias の読み込み」のまま残るので、本文で関数であることを書く
-- 根拠: MVV（バージョン 1）の項目には当たらない。上の「理由」による技術上の判断である
+- 根拠: 根拠なし（MVV バージョン 1）。上の「理由」による技術上の判断である
 
 ## 影響と危険
 
@@ -106,7 +107,8 @@ flowchart LR
 - **当たる開発のモード**: `standard`（設計の承認を経る通常の進め方）
 - **`claude` の確認プロンプト**: 設定を書いていない利用者は、建て直しの後に確認が出るようになる（決定 2 の代償）。CHANGELOG と利用者向け文書で案内する
 - **置き場所の同じ名前の alias**: これまでは置き場所の alias が固定オプションを外していたが、5 つの名前では固定オプションが新たに付く（決定 1 の代償）。外したい利用者は同じ名前の関数を置く。`claude` の alias は今と同じく置き換わる
-- **利用者の今の回避**: `unalias claude 2>/dev/null || true` はそのまま置いても誤りを出さない。標準エラーを捨てずに `unalias claude` と書いた利用者には、シェルを開くたびに `not found` が出る。CHANGELOG に回避のファイルを消してよいと書く
+- **利用者の今の回避（`claude`）**: `unalias claude 2>/dev/null || true` はそのまま置いても誤りを出さない。標準エラーを捨てずに `unalias claude` と書いた利用者には、シェルを開くたびに `not found` が出る。CHANGELOG に回避のファイルを消してよいと書く
+- **利用者の今の回避（5 つの名前）**: これまで置き場所の `unalias <名前>` で `claudb`・`gemini`・`codex`・`kiro`・`agy` の固定オプションを外していた利用者は、base を建て直した後、確認やサンドボックスを省くオプションが付いた状態で CLI を起動するようになる。何も表示されない（決定 1 の 2 つ目の代償）。標準エラーを捨てずに `unalias gemini` などと書いた利用者には、シェルを開くたびに `not found` も出る。CHANGELOG の `[Unreleased]` と利用者向け文書に、5 つの名前では `unalias` が効かなくなることと、`unset -f <名前>` か同じ名前の関数（`gemini() { command gemini "$@"; }` など）へ書き換えることを載せる
 - **素の CLI**: `command <名前>` は今と同じく素の CLI を起動する。関数は `command` を飛ばさない
 - **非対話の処理**: 今と同じく起動定義は読まれない
 - **同じファイルを触る別の変更**: `CHANGELOG.md` の `[Unreleased]` は並行する Pull Request とぶつかりやすい（AGENTS.md）。両側の記入を残して解く
@@ -121,6 +123,7 @@ flowchart LR
 | 3 | 1・2 を `claudb`・`gemini`・`codex`・`kiro`・`agy` で繰り返す | どれか 1 つを alias に戻すと、その名前のケースが落ちる |
 | 4 | 置き場所の `alias claude='echo relayed'` が残る（既存の `test_shellrc_dir.py` のテスト） | 読み込み器を起動定義より先に読ませると落ちる |
 | 5 | 置き場所に `unalias claude 2>/dev/null \|\| true` を置いて読むと、標準エラーが空で終了状態が 0 | 起動定義か読み込み器が非 0 を残すと落ちる |
+| 5 に関わる 5 つの名前の回避 | 置き場所に `unalias gemini 2>/dev/null \|\| true` を置いて読んでも、`type -t gemini` が `function` のままで、打つと固定オプションが付く（決定 1 の代償を固定し、文書の案内と食い違わないようにする）。置き場所に `unset -f gemini` を置いて読むと、`type -t gemini` が `file` になり、スタブに固定オプションを付けずに引数を渡す | 起動定義を alias に戻すと 1 つ目が落ちる。`unset -f` で外れない形に変えると 2 つ目が落ちる |
 | 6 | 5 つの名前が今と同じ実体・固定オプション・前置の環境で起動し、引数を後ろへ順に渡す（既存の `test_ai_cli_aliases.py` の振る舞いのテストを関数でも通す） | 関数の `"$@"` を外す・オプションを変える・`command` を外して再帰させると落ちる |
 | 7 | 起動定義だけを読んだシェルで `type -t claude` が `file`（`PATH` のスタブ）になり、`claude alpha` がスタブに `alpha` だけを渡す | 起動定義に `claude` の定義を戻すと落ちる |
 | 8 | CHANGELOG の `[Unreleased]` と `container-operations.md` に `bypassPermissions` と `skipDangerousModePermissionPrompt` の書き方がある（文書のレビューで確かめる） | — |
