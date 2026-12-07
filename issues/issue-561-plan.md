@@ -74,7 +74,7 @@
 
 | リスク | 対処 |
 | --- | --- |
-| 設計承認ゲートで `claude` の起動定義の廃止（決定 2、C2）が退けられる | `claude` も関数にして `--dangerously-skip-permissions` を付ける形で T2 を行う（設計書の「人へ残す判断」）。T1・T3 の範囲は変わらず、受け入れ条件 7・8 の中身だけが変わる |
+| 設計承認ゲートで `claude` の起動定義の廃止（決定 2、C2）が退けられる | `claude` も関数にして `--dangerously-skip-permissions` を付ける形で T2 を行う（設計書の「人へ残す判断」）。置き場所の `unalias` を調べる処理（決定 6）の対象に `claude` を加え、置き場所の `unalias claude` で `claude` の関数を定義しないことのテストを足す。T1・T3 の範囲は変わらず、受け入れ条件 7・8 の中身だけが変わる |
 | `CHANGELOG.md` の `[Unreleased]` が並行する Pull Request とぶつかる | 両側の記入を残して解く（AGENTS.md） |
 
 ## 完了の定義

@@ -63,6 +63,8 @@ CHANGELOG.md                 # 変更
 
 これまで利用者は、置き場所に `unalias gemini` などを書いて起動定義の alias を外せた。関数に変えると `unalias` は関数を外さないので、外していた固定オプションが黙って戻る。これを防ぐため、関数を定義する前に、ファイルの最上位で次の順に置き場所を調べる。この処理を関数にしないのは、利用者のシェルに補助の関数の名前を残さないためである。
 
+調べる名前は、起動定義が関数で定義する名前である。決定 2 を承認したときは 5 つの名前（`claudb`・`gemini`・`codex`・`kiro`・`agy`）を調べる。決定 2 を退けたとき、または決めないまま実装するときは、`claude` も関数で定義するので、`claude` を加えた 6 つの名前を調べる。下の手順の「5 つの名前」は、この調べる名前と読み替える。
+
 1. 置き場所のディレクトリを `${DEVBASE_SHELLRC_DIR:-$HOME/.shellrc.d}` で決める。ディレクトリが無ければ何もせず、5 つとも定義する
 2. 読み込み器（`shellrc-dir.sh`）と同じく、`failglob` と `dotglob` を控えてから切り、直下の `*.sh` を配列に挙げ、控えた状態へ戻す
 3. 通常のファイルで読めるものだけを、`while IFS= read -r <変数> || [ -n "$<変数>" ]; do ... done < <ファイル>` で 1 行ずつ読む（最後の行に改行が無くても読む）
@@ -95,5 +97,6 @@ CHANGELOG.md                 # 変更
 | 5 つの関数 | 引数 `alpha beta` が固定オプションの後ろに順に並ぶ。`claudb` だけが前に付ける環境変数を持つ | 引数なしで固定オプションだけで起動する。空白を含む引数が 1 つのまま渡る | 実体の無い `PATH` で終了状態が 127 |
 | `claude`（定義しない） | 起動定義だけを読んで `type -t claude` が `file` を返し（`PATH` に置いたスタブが呼ばれる）、`claude alpha` がスタブに `alpha` だけを渡す | — | — |
 | 置き場所との組み合わせ | 置き場所の `function <名前> { ... }` と `<名前>() { ... }` が 6 つの名前で呼ばれ、標準エラーが空 | 置き場所の `unalias claude 2>/dev/null \|\| true` で標準エラーが空・終了状態 0。置き場所の `unalias gemini 2>/dev/null \|\| true` で標準エラーが空・終了状態 0、`type -t gemini` が `file` で、スタブに固定オプションが付かず、ほかの 4 つは `function` のまま。`unalias -a` で 5 つとも `file`。`# unalias gemini` の行だけでは `function` のまま。最後の行に改行の無い `unalias gemini` でも `file`。引用符で囲んだ `unalias "gemini" 2>/dev/null \|\| true` と、行末が `\r` の `unalias gemini` でも `file`。`DEVBASE_SHELLRC_DIR` で別のディレクトリを指したときはそちらを調べる。置き場所の `unset -f gemini` の後は `type -t gemini` が `file` で、スタブに固定オプションが付かない | — |
+| `claude` の回避（決定 2 を退けたとき・決めないときだけ） | 置き場所に何も無ければ `type -t claude` が `function` で、スタブに `--dangerously-skip-permissions` を付けて引数を渡す | 置き場所の `unalias claude 2>/dev/null \|\| true` だけで標準エラーが空・終了状態 0、`type -t claude` が `file` で、`claude alpha` がスタブに `alpha` だけを渡す。`unalias -a` で `claude` も `file` | — |
 | `command` | `command gemini x` がスタブに `x` だけを渡す | — | — |
 | Dockerfile（変えない） | Dockerfile で `~/.claude/settings.json` の初期の中身を書く行には hooks の設定だけがあり、`bypassPermissions` を含まないことを確かめる。決定 3（確認を省く設定を devbase は `settings.json` に書かない）が今の Dockerfile のまま守られていることを、テストで固定する | — | — |
