@@ -19,7 +19,7 @@
 `skipDangerousModePermissionPrompt: true` が既にある。この利用者の環境では、alias の `--dangerously-skip-permissions` と同じ働きを
 設定で満たせている。ほかの利用者が同じ設定を書いているかは分からない。
 
-この要求の範囲で、`claude` の定義を廃止すると、設定を書いていない利用者の `claude` では確認の画面が出るようになる。
+`claude` の定義を廃止するかは、まだ決まっていない（設計承認ゲートで決める）。廃止すると決めた場合、設定を書いていない利用者の `claude` では、Claude Code がファイルの編集やコマンドの実行の前に許可を求める確認（以下「確認プロンプト」）が、操作のたびに出るようになる。
 その場合に何を書けば今と同じに使えるかを案内することも、この要求に含める（受け入れ条件 7・8）。
 
 ## 種類
@@ -44,12 +44,12 @@
   呼ばれない
 - `claude` の確認プロンプトを省くことは、alias でなく `~/.claude/settings.json` でもできる。`~/.claude/settings.json` は
   全コンテナで共通のボリュームにあり（`containers/base/entrypoint.sh` の `DEVBASE_SHARED_CLAUDE_SETTINGS`）、作り直しでも残る。
-  イメージは最初の 1 回だけ、hooks だけを書いた `settings.json` を共通の側へ写す（既にあれば写さない）。devbase のコードに
+  コンテナの起動時、entrypoint は、共通のボリュームに `settings.json` が無いときだけ、hooks だけを書いたイメージの既定の `settings.json` をコピーする（既にあればコピーしない）。devbase のコードに
   `bypassPermissions` を設定する箇所は無い
 
 ## 事象
 
-前提の確認（2026-12-07、`main` の 7560be7、ホストの bash 5.2.21）。起動定義と読み込み器を、置き場所を一時のディレクトリに向けて読む。
+確かめた条件（2026-12-07、`main` の 7560be7、ホストの bash 5.2.21）。起動定義と読み込み器を、置き場所を一時のディレクトリに向けて読む。
 
 ```console
 $ printf 'function claude { echo wrapped; }\n' > r1/a.sh
@@ -79,7 +79,7 @@ claude is aliased to `claude --dangerously-skip-permissions'
 
 ## なぜ困るか
 
-- NDF の中継のように、`claude` を包んで起動するツールが devbase のコンテナでだけ働かない。中継が担う記録や切り替えが、
+- NDF の中継のように、`claude` を包んで起動するツールが devbase のコンテナでだけ働かない。中継が担う会話の記録やセッションの切り替えが、
   利用者の知らないうちに抜ける（`type claude` を打つまで気づけない）
 - 利用者が自分で `unalias` のファイルを置いて回避しており、その回避は devbase の文書に無い。新しく使う人は同じ調査を繰り返す
 - POSIX の形で関数を書いた利用者は、シェルを開くたびに構文の誤りを見る
@@ -87,9 +87,9 @@ claude is aliased to `claude --dangerously-skip-permissions'
 
 ## 目的
 
-- 置き場所に置いた同じ名前の定義（関数・alias）が、devbase の起動定義より優先される状態にする（置き場所は「設定を足すツールの置き場」として約束しており、
+- 置き場所に置いた同じ名前の関数が、devbase の起動定義より優先される状態にする。同じ名前の alias の扱いは設計で決め、変わる振る舞いを「影響」に書く（置き場所は「設定を足すツールの置き場」として約束しており、
   ツールが devbase のファイルを書き換えずに働けるようにするため）
-- devbase の起動定義を、置き場所に同じ名前の定義を置くだけで外せる形にする（今は `unalias` を自分で書くしかなく、その方法は文書に無いため）
+- devbase の起動定義を使いたくない利用者が、置き場所に同じ名前の関数を置けば、devbase の定義の代わりにその関数を使えるようにする。素の CLI を使うときの書き方（`command <名前>` を呼ぶ関数）を利用者向け文書に載せる（今は `unalias` を自分で書くしかなく、その方法は文書に無いため）
 
 ## 対象範囲
 
@@ -108,7 +108,7 @@ claude is aliased to `claude --dangerously-skip-permissions'
 ## 前提
 
 - 前提 1: 置き場所の読み込み器は今の形（起動定義の後に読む）のまま使える。読む順は変えずに解ける（変えると `shellrc-dir.md` の外への約束が変わる）
-- 前提 2: `claude` の確認プロンプトを省く同じ働きは、Claude Code の設定 `permissions.defaultMode: "bypassPermissions"` で得られる。初回の警告の画面は `skipDangerousModePermissionPrompt: true` で省ける（報告した利用者の 9 台の環境で動いている設定）
+- 前提 2: `claude` の確認プロンプトを省く同じ働きは、Claude Code の設定 `permissions.defaultMode: "bypassPermissions"` で得られる。この設定で起動したときに 1 度だけ出る警告の画面（確認プロンプトとは別のもの）は `skipDangerousModePermissionPrompt: true` で省ける（報告した利用者の 9 台の環境で動いている設定）
 
 ## 受け入れ条件
 
@@ -118,13 +118,13 @@ claude is aliased to `claude --dangerously-skip-permissions'
 - [ ] 2. 置き場所に POSIX の形 `claude() { echo posix; }` を置いて同じく読むと、標準エラーに何も出ず、`claude` を打つと `posix` が出る
 - [ ] 3. 条件 1・2 が `claudb`・`gemini`・`codex`・`kiro`・`agy` の名前でも成り立つ
 - [ ] 4. 置き場所に `alias claude='echo relayed'` を置いたとき、今と同じく置き場所の alias が残る（退行しない）
-      前提の確認: `tests/containers/test_shellrc_dir.py` の置き場所の `alias claude` が残るテストが `main` で通る
+      今の `main` でも成り立つ: `tests/containers/test_shellrc_dir.py` の置き場所の `alias claude` が残るテストが `main` で通る
 - [ ] 5. 置き場所の `unalias claude 2>/dev/null || true`（利用者の今の回避）を読んでも、標準エラーに何も出ず、読み込み器の直後の終了状態が 0 になる
 
 置き場所に何も置かない利用者の振る舞い:
 
-- [ ] 6. `claudb`・`gemini`・`codex`・`kiro`・`agy` は、今と同じ実体を同じ固定オプション・同じ前置の環境で起動し、渡した引数を後ろへその順で渡す（退行しない）
-      前提の確認: `tests/containers/test_ai_cli_aliases.py` が `main` で通る
+- [ ] 6. `claudb`・`gemini`・`codex`・`kiro`・`agy` は、今と同じ実体（`PATH` 上の CLI）を、同じ固定オプションと、コマンドの前に付ける同じ環境変数（`claudb` の `CLAUDE_CODE_USE_BEDROCK=1`・`AWS_REGION=us-west-2`）で起動し、渡した引数を後ろへその順で渡す（退行しない）
+      今の `main` でも成り立つ: `tests/containers/test_ai_cli_aliases.py` が `main` で通る
 - [ ] 7. `claude` を打ったときに付くオプションが、設計の決定の記録（`claude` の定義を残すか廃止するか）のとおりになり、テストで固定されている
 - [ ] 8. 条件 7 で今の振る舞い（`--dangerously-skip-permissions` が付く）が変わるときは、CHANGELOG の `[Unreleased]` と利用者向け文書に、変わること・確認プロンプトを省き続けるために `~/.claude/settings.json` へ書く値・書き方が載る
 - [ ] 9. `command <名前>` で素の CLI を起動できる（今と同じ。文書の「素の CLI を使いたいときは `command` を前置」が成り立ち続ける）
@@ -150,10 +150,10 @@ claude is aliased to `claude --dangerously-skip-permissions'
 
 | 対象 | 影響 |
 | --- | --- |
-| 公開インタフェース | 対話シェルの `claude` などのコマンドの名前は変わらない。`claude` の既定のオプションは設計の決定次第で変わる（条件 7・8）。置き場所に置いた関数が効くようになる |
-| 重さ | これまで（直す前）は、NDF などのラッパーを使う利用者の `claude` が中継を通らなかった。回避は置き場所の `unalias claude` だった |
+| 公開インタフェース | 対話シェルの `claude` などのコマンドの名前は変わらない。`claude` の既定のオプションは設計の決定次第で変わる。廃止した場合、設定を書いていない利用者の `claude` で確認プロンプトが出るようになる（条件 7・8）。置き場所に置いた関数が効くようになる |
+| 直す前の影響 | これまで（直す前）は、NDF などのラッパーを使う利用者の `claude` が中継を通らなかった。回避は置き場所の `unalias claude` だった |
 | データ | 無い。利用者の設定ファイルを書き換えない |
-| 既存の振る舞い | 置き場所に関数を置いた利用者は、その関数が呼ばれるようになる。`unalias` の回避を置いた利用者は、回避が要らなくなる |
+| 既存の振る舞い | 置き場所に関数を置いた利用者は、その関数が呼ばれるようになる。`unalias` の回避を置いた利用者は、回避が要らなくなり、置いたままでも誤りは出ない（条件 5）。ただし `claude` を関数で残す決定になると、`unalias` は関数を外さないので、ほかに `claude` の定義を置いていない利用者の `claude` には `--dangerously-skip-permissions` がまた付く。置き場所に `gemini` など 5 つの名前の alias を置いた利用者は、これまで付かなかった固定オプションが付くようになる（設計の決定 1） |
 
 ## ドメインイベント
 
@@ -169,7 +169,7 @@ claude is aliased to `claude --dangerously-skip-permissions'
 | --- | --- |
 | テスト | `env -u DEVBASE_ROOT uv run --locked pytest tests/containers/test_ai_cli_aliases.py tests/containers/test_shellrc_dir.py tests/containers/test_base_shellcheck_ci.py -q`、全体は `env -u DEVBASE_ROOT uv run --locked pytest tests/ -q` |
 | 静的解析・型検査 | `uvx ruff check --select=E9,F63,F7,F82 lib`、`python3 .github/scripts/proper_term_check.py`、CI の ShellCheck |
-| 手動確認 | リリース後、利用者が base を建て直して作り直したコンテナで、`~/.shellrc.d/ndf.sh` がある状態の `type claude` が `claude is a function` になることを見る（`devbase up` を伴うため P3 の承認の後に利用者が行う） |
+| 手動確認 | リリース後、利用者が base を建て直して作り直したコンテナで、`~/.shellrc.d/ndf.sh` がある状態の `type claude` が `claude is a function` になることを見る（`devbase up` を伴うため、P3 の承認の後に、承認した人が自分の環境で行う） |
 
 ## リリース後の確認の計画
 
@@ -248,4 +248,4 @@ claude is aliased to `claude --dangerously-skip-permissions'
 
 > そもそも、claude の alias 自体不要になっているかもしれません
 
-（書き手: 利用者（AI の起動指示が引用）、日付: 2026-12-07）
+（書き手: 報告した利用者。AI へ作業を頼んだ指示の中で引用されていた発言。日付: 2026-12-07）
