@@ -4,32 +4,38 @@
 
 ## 何が起きたか
 
-開発コンテナの対話シェルで `claude` を打つと、利用者やツールが `~/.shellrc.d/*.sh` に置いた `claude` 関数を通らず、
-本物の Claude Code が `--dangerously-skip-permissions` 付きで直接起動する。
+これまで（この変更の前）、開発コンテナの対話シェルで `claude` を打つと、本物の Claude Code が `--dangerously-skip-permissions` 付きで
+直接起動していた。利用者やツールが `~/.shellrc.d/*.sh` に置いた `claude` 関数は通らなかった。`~/.shellrc.d/` は、
+コンテナを作り直しても残るシェルの設定を置くディレクトリで、以下「置き場所」と呼ぶ。
 
 実際に当たったのは Claude Code のプラグイン NDF のラッパーである。NDF は `~/.shellrc.d/ndf.sh` に
 `function claude { ... }` を置き、`claude` を中継（`ndf relay run`）を通して起動させる。ところが base イメージの
-`/etc/devbase/ai-cli-aliases.sh` が `alias claude='claude --dangerously-skip-permissions'` を定義しているため、
-どのコンテナでも `type claude` が `claude is aliased to ...` になり、中継が働かない。利用者は
-`~/.shellrc.d/unalias-claude.sh` に `unalias claude 2>/dev/null || true` を置いて回避している。
+`/etc/devbase/ai-cli-aliases.sh` が `alias claude='claude --dangerously-skip-permissions'` を定義していた。
+そのため、どのコンテナでも `type claude` が `claude is aliased to ...` になり、中継が働かなかった。
+この不具合を報告した利用者は、`~/.shellrc.d/unalias-claude.sh` に `unalias claude 2>/dev/null || true` を置いて回避していた。
 
-利用者の補足（2026-12-07）: 「そもそも、claude の alias 自体不要になっているかもしれません」。
-動いている 9 台のコンテナの `~/.claude/settings.json` には、利用者が入れた `permissions.defaultMode: "bypassPermissions"` と
-`skipDangerousModePermissionPrompt: true` が既にあり、この利用者の環境では alias の `--dangerously-skip-permissions` を
-設定で代わりに満たせている。
+報告した利用者の補足（2026-12-07）: 「そもそも、claude の alias 自体不要になっているかもしれません」。
+この利用者の 9 台のコンテナの `~/.claude/settings.json` には、本人が入れた `permissions.defaultMode: "bypassPermissions"` と
+`skipDangerousModePermissionPrompt: true` が既にある。この利用者の環境では、alias の `--dangerously-skip-permissions` と同じ働きを
+設定で満たせている。ほかの利用者が同じ設定を書いているかは分からない。
+
+この要求の範囲で、`claude` の定義を廃止すると、設定を書いていない利用者の `claude` では確認の画面が出るようになる。
+その場合に何を書けば今と同じに使えるかを案内することも、この要求に含める（受け入れ条件 7・8）。
 
 ## 種類
 
-不具合（[作り直しても残るシェルの設定](../docs/specifications/shellrc-dir.md)は、置き場所を「設定を足すツールの置き場」として
-約束し、最初の使い手に NDF の中継を挙げている。利用者向け文書も alias と関数の置き場として案内している。その約束が `claude` などの名前で守られていない）
+不具合。
+
+仕様「[作り直しても残るシェルの設定](../docs/specifications/shellrc-dir.md)」は、置き場所を「設定を足すツールの置き場」として約束し、
+使う例に NDF の中継を挙げている。利用者向け文書も、置き場所を alias と関数を置く場所として案内している。その約束が `claude` などの名前で守られていない。
 
 ## 今の姿
 
-- base イメージは、AI CLI の起動定義 `containers/base/ai-cli-aliases.sh` を `/etc/devbase/ai-cli-aliases.sh` に置き、
+- base イメージは、AI CLI の起動定義（AI CLI を確認を省くオプション付きで起動させる定義）`containers/base/ai-cli-aliases.sh` を `/etc/devbase/ai-cli-aliases.sh` に置き、
   `~/.bashrc` から読む。中身は 6 つの alias（`claude`・`claudb`・`gemini`・`codex`・`kiro`・`agy`）で、各 CLI に
-  確認プロンプトを省くオプションを付ける（[AI CLI alias の読み込み](../docs/specifications/ai-cli-alias-loading.md)、
+  確認プロンプトを省くオプションを付ける。`claudb` は Amazon Bedrock 経由で Claude Code を起動する devbase だけの名前、`agy` は Antigravity CLI である（[AI CLI alias の読み込み](../docs/specifications/ai-cli-alias-loading.md)、
   [コンテナ操作ガイドの「AI CLI の起動定義」](../docs/user/container-operations.md#ai-cli-の起動定義)）
-- `~/.bashrc` は起動定義の**後**に置き場所の読み込み器（`/etc/devbase/shellrc-dir.sh`）を読む。仕様は「同じ名前の **alias** は
+- `~/.bashrc` は起動定義の**後**に置き場所の `*.sh` を読む処理（読み込み器 `/etc/devbase/shellrc-dir.sh`）を読む。仕様は「同じ名前の **alias** は
   置き場所の定義が勝つ」と定める（[shellrc-dir.md の「読むもの・読む順」](../docs/specifications/shellrc-dir.md#読むもの読む順)）。
   関数については何も定めていない
 - 根本原因: bash はコマンドの名前を引くとき、alias を関数より先に展開する。読む順を後にしても、置き場所の**関数**は
@@ -59,7 +65,7 @@ claude is aliased to `claude --dangerously-skip-permissions'
 
 ## 期待する結果
 
-置き場所に `claude` などの関数を置くと、新しい対話シェルでその関数が呼ばれる。根拠は「今の姿」の置き場所の約束である。
+置き場所に `claude` などの関数を置くと、新しい対話シェルでその関数が呼ばれる。根拠は「種類」に書いた置き場所の約束である。
 
 ## 再現手順
 
@@ -83,7 +89,7 @@ claude is aliased to `claude --dangerously-skip-permissions'
 
 - 置き場所に置いた同じ名前の定義（関数・alias）が、devbase の起動定義より優先される状態にする（置き場所は「設定を足すツールの置き場」として約束しており、
   ツールが devbase のファイルを書き換えずに働けるようにするため）
-- 確認プロンプトを省く設定を、利用者が自分で選んで外せる形にする（devbase が外せない形で固定すると、包むツールも利用者も逃げ道が無いため）
+- devbase の起動定義を、置き場所に同じ名前の定義を置くだけで外せる形にする（今は `unalias` を自分で書くしかなく、その方法は文書に無いため）
 
 ## 対象範囲
 
@@ -93,22 +99,22 @@ claude is aliased to `claude --dangerously-skip-permissions'
 - 関係する仕様（`ai-cli-alias-loading.md`・`shellrc-dir.md`）と利用者向け文書（`container-operations.md`・`comparison.md`）とテストの更新
 
 含まない:
-- 利用者の既存の `~/.claude/settings.json`（共通のボリュームの上にあるもの）を devbase が書き換えること（利用者の設定であり、MVV の Value 2「作り直しで失わない」と共通原則 C3 に当たるため。案内に留める）
+- 利用者の既存の `~/.claude/settings.json`（共通のボリュームの上にあるもの）を devbase が書き換えること（利用者の設定であり、プロジェクトの価値観 Value 2「利用者やツールが足した設定の置き場を用意し、作り直しでも残す」と、人の承認が要る操作 C3「利用者のデータを変える」に当たるため。案内に留める）
 - NDF のラッパーの側の変更（devbasex/ai-plugins の管理で、このリポジトリの外のため）
 - zsh（base に zsh が入っておらず、`shellrc-dir.md` も対象外としているため）
 - 非対話の処理（`bash -c`・スクリプト）での起動定義（今も読まれず、この不具合と関係しないため）
-- 動いているコンテナへの反映（base の建て直しとコンテナの作り直しで反映する。P3 に当たるため、この変更では行わない）
+- 動いているコンテナへの反映（base の建て直しとコンテナの作り直しで反映する。人の承認が要る操作 P3「実際の利用者の環境で `devbase up` を実行する」に当たるため、この変更では行わない）
 
 ## 前提
 
 - 前提 1: 置き場所の読み込み器は今の形（起動定義の後に読む）のまま使える。読む順は変えずに解ける（変えると `shellrc-dir.md` の外への約束が変わる）
-- 前提 2: `claude` の確認プロンプトを省く同じ働きは、Claude Code の設定 `permissions.defaultMode: "bypassPermissions"` で得られる。初回の警告の画面は `skipDangerousModePermissionPrompt: true` で省ける（利用者の 9 台の環境で動いている設定）
+- 前提 2: `claude` の確認プロンプトを省く同じ働きは、Claude Code の設定 `permissions.defaultMode: "bypassPermissions"` で得られる。初回の警告の画面は `skipDangerousModePermissionPrompt: true` で省ける（報告した利用者の 9 台の環境で動いている設定）
 
 ## 受け入れ条件
 
 置き場所の定義が効く:
 
-- [ ] 1. 置き場所に `function claude { echo wrapped; }` を置き、起動定義・読み込み器の順に読んだ対話シェル相当の bash で `type claude` の 1 行目が `claude is a function` になり、`claude` を打つと `wrapped` が出る
+- [ ] 1. 置き場所に `function claude { echo wrapped; }` を置き、起動定義・読み込み器の順に読んだ bash（対話シェルと同じく alias を展開するよう `shopt -s expand_aliases` を有効にしたもの）で `type claude` の 1 行目が `claude is a function` になり、`claude` を打つと `wrapped` が出る
 - [ ] 2. 置き場所に POSIX の形 `claude() { echo posix; }` を置いて同じく読むと、標準エラーに何も出ず、`claude` を打つと `posix` が出る
 - [ ] 3. 条件 1・2 が `claudb`・`gemini`・`codex`・`kiro`・`agy` の名前でも成り立つ
 - [ ] 4. 置き場所に `alias claude='echo relayed'` を置いたとき、今と同じく置き場所の alias が残る（退行しない）
@@ -126,7 +132,7 @@ claude is aliased to `claude --dangerously-skip-permissions'
 壊してはいけないこと:
 
 - [ ] 10. devbase は利用者の既存の `~/.claude/settings.json` を書き換えない（entrypoint・イメージのどちらからも）
-- [ ] 11. `claudb kiro` の補完の登録が今と同じく効く
+- [ ] 11. `claudb` と `kiro` の名前に登録したシェルの補完（`complete -p claudb kiro` が返す登録）が今と同じく効く
 - [ ] 12. 起動定義のファイルが ShellCheck（CI の `Run ShellCheck on containers/base/`）を通り、認証方式を選ぶ環境変数（`GOOGLE_GENAI_USE_VERTEXAI`）を設定しない（退行しない）
 
 文書:
@@ -145,7 +151,7 @@ claude is aliased to `claude --dangerously-skip-permissions'
 | 対象 | 影響 |
 | --- | --- |
 | 公開インタフェース | 対話シェルの `claude` などのコマンドの名前は変わらない。`claude` の既定のオプションは設計の決定次第で変わる（条件 7・8）。置き場所に置いた関数が効くようになる |
-| 重さ | NDF などのラッパーを使う利用者の `claude` が中継を通らない。回避は置き場所の `unalias claude` |
+| 重さ | これまで（直す前）は、NDF などのラッパーを使う利用者の `claude` が中継を通らなかった。回避は置き場所の `unalias claude` だった |
 | データ | 無い。利用者の設定ファイルを書き換えない |
 | 既存の振る舞い | 置き場所に関数を置いた利用者は、その関数が呼ばれるようになる。`unalias` の回避を置いた利用者は、回避が要らなくなる |
 
@@ -183,22 +189,22 @@ claude is aliased to `claude --dangerously-skip-permissions'
 | 区分 | 内容 |
 | --- | --- |
 | 常に行う | `AGENTS.md` の「検査」の 3 つ、CHANGELOG の `[Unreleased]` |
-| 確認してから行う | `claude` の既定のオプションを変えること（設計承認ゲートで利用者が決める） |
+| 確認してから行う | `claude` の既定のオプションを変えること（設計承認ゲートで、設計を承認する人が決める） |
 | 行わない | 利用者の `~/.claude/settings.json` を書き換える、`devbase up` を打つ（P3）、base に入れる道具や版を変える（P1） |
 
 ## 未決
 
 | 項目 | 誰が決めるか | 期限 |
 | --- | --- | --- |
-| `claude` の定義を残すか（関数にする）・廃止するか | 利用者（設計承認ゲート。推奨は設計の決定の記録に書く） | 設計承認ゲート |
+| `claude` の定義を残すか（関数にする）・廃止するか | 設計を承認する人（設計承認ゲート。推奨は設計の決定の記録に書く） | 設計承認ゲート |
 
 ## 起票者の推定
 
 | # | 条件 | 推した出所 | この要求での扱い |
 | --- | --- | --- | --- |
-| S1 | 少なくとも、alias を使わないことを設定（env など）で選べる | Issue の「期待した動作」 | 採らない方向で設計が比べる（置き場所の定義が勝てば env は要らない。目的の 2 つ目で扱う） |
+| S1 | 少なくとも、alias を使わないことを設定（env など）で選べる | Issue の「期待した動作」 | 採らない。置き場所の定義が起動定義に勝てば、外すための環境変数は要らない。外せることは目的の 2 つ目で扱う |
 | S2 | 直し方は env で外す・既存の定義があれば定義しない・関数にするのいずれか | Issue の「直し方の案」 | 設計が利用者の補足（alias の廃止）と並べて比べる |
-| S3 | `claudb`・`codex`・`gemini`・`kiro`・`agy` にも同じ問題がある | Issue の「直し方の案」の末尾 | 受け入れ条件 3・6（事象の確認と同じ仕組みで成り立つことを確かめた） |
+| S3 | `claudb`・`codex`・`gemini`・`kiro`・`agy` にも同じ問題がある | Issue の「直し方の案」の末尾 | 受け入れ条件 3・6（5 つの名前でも同じ不具合が起きる仕組みであることを、事象の確認と同じ方法で確かめた） |
 
 ## リクエスト（原文）
 
