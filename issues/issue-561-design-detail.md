@@ -1,0 +1,81 @@
+# AI CLI の起動定義: 利用者やツールが置いた同じ名前の定義が効くようにするの詳細設計（#561）
+
+元の設計書: [issue-561-design.md](./issue-561-design.md)
+
+## モジュールマップ
+
+```text
+containers/base/
+  ai-cli-aliases.sh          # 変更: alias 6 つ → 関数 5 つ（claude は定義しない）
+tests/containers/
+  test_ai_cli_aliases.py     # 変更: 関数の形の契約へ
+  test_shellrc_dir.py        # 変更: 置き場所の関数が勝つことを足す
+docs/specifications/
+  ai-cli-alias-loading.md    # 変更
+  shellrc-dir.md             # 変更
+docs/user/container-operations.md  # 変更
+docs/comparison.md           # 変更
+CHANGELOG.md                 # 変更
+```
+
+依存の向き: `~/.bashrc` → `ai-cli-aliases.sh` → `shellrc-dir.sh` の読む順は変えない。テストは 2 つのシェルのファイルを読むだけで、シェルのファイルはテストに依らない。
+
+分け方の理由: 決定 5（ファイル名とパスを保つ）。関数は 1 つのファイルに並べ、今の alias と同じ場所で読めるようにする。
+
+| パス | 種類 | 役割 1 文 | 依存する先 | クラスまたはモジュール | メソッドと最上位の関数 |
+| --- | --- | --- | --- | --- | --- |
+| `containers/base/ai-cli-aliases.sh` | 変更 | 対話シェルで 5 つの AI CLI を固定オプション付きで起動する関数を定義する | 無し（シェルの組み込みと `PATH` の実体） | シェルの断片 | `claudb`・`gemini`・`codex`・`kiro`・`agy`（新設） |
+| `tests/containers/test_ai_cli_aliases.py` | 変更 | 起動定義の形と起動の振る舞いを Docker 無しで固定する | `ai-cli-aliases.sh`・`Dockerfile` | テストのモジュール | 契約の表の更新、`claude` を定義しないこと・`command` で素の CLI を呼べることのテスト |
+| `tests/containers/test_shellrc_dir.py` | 変更 | 置き場所の定義と起動定義の優先の関係を固定する | `ai-cli-aliases.sh`・`shellrc-dir.sh` | テストのモジュール | 置き場所の関数（2 つの書き方）が 6 つの名前で勝つこと、`unalias` の回避が誤りを出さないことのテスト |
+| `docs/specifications/ai-cli-alias-loading.md` | 変更 | 起動定義の形と `claude` を持たないことを確定仕様に書く | — | 文書 | — |
+| `docs/specifications/shellrc-dir.md` | 変更 | 「同じ名前の alias は置き場所が勝つ」を、関数と alias の場合に分けて書き直す | — | 文書 | — |
+| `docs/user/container-operations.md` | 変更 | 2 つの表から `claude` を外し、確認を省く設定の書き方と、起動定義の外し方を書く | — | 文書 | — |
+| `docs/comparison.md` | 変更 | `--dangerously-skip-permissions` を既定で付けると読める 217 行目を、`claude` は設定に従うと直す | — | 文書 | — |
+| `CHANGELOG.md` | 変更 | `[Unreleased]` に、変わること・設定の書き方・回避のファイルを消してよいことを書く | — | 文書 | — |
+
+## 起動定義の関数
+
+満たす決定: 決定 1・2・4・5、受け入れ条件 1〜3・6・7・9・11・12
+
+分け方の理由: 決定 1。名前ごとに 1 つの関数にし、置き場所が名前ごとに上書きできるようにする。共通の部品（固定オプションを足す下請けの関数など）は作らない。下請けを作ると、利用者が置き場所で 1 つの名前だけを上書きしても、下請けの名前が別に残り、外し方が増える。
+
+### 関数の仕様
+
+| 関数 | 保存先 | 種類 | シグネチャ | 責務 |
+| --- | --- | --- | --- | --- |
+| `claudb` | `containers/base/ai-cli-aliases.sh` | 新設 | `claudb [引数...]` → 実体の終了状態 | `CLAUDE_CODE_USE_BEDROCK=1 AWS_REGION=us-west-2 command claude --dangerously-skip-permissions "$@"` を起動する |
+| `gemini` | 同上 | 新設 | `gemini [引数...]` → 実体の終了状態 | `command gemini --yolo "$@"` を起動する |
+| `codex` | 同上 | 新設 | `codex [引数...]` → 実体の終了状態 | `command codex --dangerously-bypass-approvals-and-sandbox "$@"` を起動する |
+| `kiro` | 同上 | 新設 | `kiro [引数...]` → 実体の終了状態 | `command kiro-cli chat --trust-all-tools "$@"` を起動する |
+| `agy` | 同上 | 新設 | `agy [引数...]` → 実体の終了状態 | `command agy --dangerously-skip-permissions "$@"` を起動する |
+
+- 5 つの関数に共通
+  - 事前条件: 対話の bash が `~/.bashrc` から読む。読む前に同じ名前の alias が無い（base の `~/.bashrc` は起動定義より前に同じ名前の alias を作らない）
+  - 事後条件: 関数の終了状態は実体の終了状態と同じ。前置の環境（`claudb` の 2 つ）は実体の起動にだけ渡り、呼んだシェルには残らない
+  - 副作用: 実体の起動だけ
+- 定義の書き方は `<名前>() { ...; }` にする。`claudb` の前置の環境は単純コマンドの前置の代入で書き、`export` しない（今の alias と同じく呼んだシェルに残さない）
+- `complete -o default claudb kiro` は今の行のまま残す。関数の名前にも同じに効く
+- `claude` の alias と、それを説明するコメントは消す。ファイルの頭のコメントを、関数で定義すること・`claude` を持たない理由（決定 2）・置き場所で上書きできること・`"$@"` が引数を渡すことに書き直す。「定義に `"$@"` を書かない」の段落は alias のための説明なので消す
+
+### 異常系の処理
+
+| 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 5 つの関数 | 実体が無い | 派生イメージで CLI が入っていない（例 kiro の対応外のアーキテクチャ） | bash の `command` | 呼び出し元へ返す | `<実体>: command not found`、終了状態 127（今の alias と同じ） | 無し。再実行可 |
+| 5 つの関数 | 実体が非 0 で終わる | 実体の誤り | 実体 | 呼び出し元へ返す | 実体の出力と終了状態のまま | 無し |
+
+### 既存の部品の再利用
+
+| 新設する関数 | 確かめた既存の部品 | 確かめた手段 | 結果 |
+| --- | --- | --- | --- |
+| 5 つの関数 | `containers/base/` の他のシェルの断片の関数 | `grep -n '() *{' containers/base/*.sh` | 使えない。起動定義の関数は実体を包むだけで、共通にできる下請けを作らない（分け方の理由） |
+
+### 単体テストの観点
+
+| 関数 | 正常 | 境界値 | 異常 |
+| --- | --- | --- | --- |
+| 5 つの関数 | 引数 `alpha beta` が固定オプションの後ろに順に並ぶ。`claudb` だけが前置の環境を持つ | 引数なしで固定オプションだけで起動する。空白を含む引数が 1 つのまま渡る | 実体の無い `PATH` で終了状態が 127 |
+| `claude`（定義しない） | 起動定義だけを読んで `type -t claude` が `PATH` のスタブを指し、`claude alpha` がスタブに `alpha` だけを渡す | — | — |
+| 置き場所との組み合わせ | 置き場所の `function <名前> { ... }` と `<名前>() { ... }` が 6 つの名前で呼ばれ、標準エラーが空 | 置き場所の `unalias claude 2>/dev/null \|\| true` で標準エラーが空・終了状態 0 | — |
+| `command` | `command gemini x` がスタブに `x` だけを渡す | — | — |
+| Dockerfile | 初期の `settings.json` を書く行が hooks だけを持ち、`bypassPermissions` を含まない | — | — |
