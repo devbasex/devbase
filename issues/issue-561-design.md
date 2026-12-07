@@ -1,6 +1,6 @@
 # AI CLI の起動定義: 利用者やツールが置いた同じ名前の定義が効くようにする（#561）
 
-base イメージの起動定義が `claude` などを alias で定義しているため、利用者やツールが置き場所（`~/.shellrc.d/`）に置いた同じ名前の関数が呼ばれない。この設計では `claude` の起動定義を廃止して確認プロンプトの扱いを Claude Code の設定に任せ、残る 5 つ（`claudb`・`gemini`・`codex`・`kiro`・`agy`）は alias から関数に変えて、置き場所の関数が後から上書きできるようにする。環境変数で外す案・読む順を入れ替える案・`claude` を関数として残す案は「決定の記録」に、Bash と Claude Code の一次情報は末尾の「外部の調査」にある。
+base イメージの起動定義が `claude` などを alias で定義しているため、利用者やツールが置き場所（`~/.shellrc.d/`）に置いた同じ名前の関数が呼ばれない。この設計では `claude` の起動定義を廃止し、確認プロンプトの扱いを Claude Code の設定に任せる。残る 5 つ（`claudb`・`gemini`・`codex`・`kiro`・`agy`）は alias から関数に変え、置き場所の関数が後から上書きできるようにする。環境変数で外す案・読む順を入れ替える案・`claude` を関数として残す案は「決定の記録」に、Bash と Claude Code の一次情報は末尾の「外部の調査」にある。
 
 ## 今の姿
 
@@ -57,7 +57,7 @@ flowchart LR
 - 採らなかった案: 環境変数（`DEVBASE_AI_CLI_ALIASES=0` など）で定義を外す（置き場所の約束どおりに定義を置くだけでは効かず、包むツールが環境変数まで用意しなければならない。外す口が置き場所と環境変数の 2 つになる）
 - 採らなかった案: 同じ名前の定義が既にあれば定義しないようにし、読む順を入れ替える（`shellrc-dir.md` の外への約束「起動定義の後に読む」を変える。置き場所のファイルが起動定義の後で `unalias` などを打つ今の使い方が効かなくなる）
 - 採らなかった案: alias のまま残し、置き場所で `unalias` する方法を文書に書く（根本原因が残り、包むツールごとに `unalias` を置く手間と、POSIX の形の関数定義が構文の誤りになることが残る）
-- 代償: 置き場所で同じ名前の **alias** を置いた利用者は、その alias が起動定義の関数を通るようになり、固定オプションが付いたままになる（実測: `alias gemini='gemini --model x'` で `gemini --yolo --model x hi` になる）。起動定義を外すには `unset -f <名前>` か同じ名前の関数を使う。文書と `shellrc-dir.md` にこの違いを書く
+- 代償: 置き場所で同じ名前の **alias** を置いた利用者は、その alias が起動定義の関数を通るようになる。固定オプションは付いたまま残る（実測: `alias gemini='gemini --model x'` で `gemini --yolo --model x hi` になる）。起動定義を外すには `unset -f <名前>` か同じ名前の関数を使う。文書と `shellrc-dir.md` にこの違いを書く
 - 作り方: 標準に倣う
 - 比べた候補: STD1 / STD2
 - 根拠: Value 2「利用者やツールが足した設定の置き場を用意し、作り直しでも残す」（MVV バージョン 1）
@@ -65,17 +65,17 @@ flowchart LR
 ### 決定 2: 包むツールが `claude` を自由に定義できるよう、`claude` の起動定義を廃止する
 
 - 質問: `claude` を他の 5 つと同じく関数にして `--dangerously-skip-permissions` を付け続けるか、定義そのものを持たないか
-- 選んだ案: 起動定義から `claude` を消す。置き場所に何も無い利用者の `claude` は素の Claude Code を起動し、確認プロンプトを省くかは Claude Code の利用者の設定（`~/.claude/settings.json` の `permissions.defaultMode`）が決める
+- 選んだ案: 起動定義から `claude` を消す。置き場所に何も無い利用者の `claude` は、素の Claude Code を起動する。確認プロンプトを省くかは、Claude Code の利用者の設定（`~/.claude/settings.json` の `permissions.defaultMode`）が決める
 - 理由: Claude Code は確認を省く既定を利用者の設定で持ち（PRD1）、その設定は端末・VS Code の拡張・`claude -p`・NDF の中継のどの起動にも同じに効く。起動定義のオプションは対話シェルで打った `claude` にしか効かず、包むツールを通すと落ちる。`--dangerously-skip-permissions` を付け続けると、起動の経路によって確認の有無が分かれたままになる。利用者の 9 台のコンテナは既に設定で満たしている（要求仕様の「何が起きたか」）
 - 採らなかった案: `claude` も関数にして `--dangerously-skip-permissions` を付け続ける（置き場所の関数は効くようになるが、包むツールの関数は `command claude` で素の CLI を呼ぶのでオプションは結局落ちる。端末だけ起動定義・ほかの経路は設定という 2 つの口が残る）
-- 代償: 設定を書いていない利用者は、base を建て直した後の `claude` で確認プロンプトが出るようになる。CHANGELOG の `[Unreleased]` と利用者向け文書に、変わること・書く値（`permissions.defaultMode: "bypassPermissions"`・`skipDangerousModePermissionPrompt: true`）・書く場所を載せる（要求仕様の受け入れ条件 8）。今の振る舞いが要る利用者は、置き場所に `claude() { command claude --dangerously-skip-permissions "$@"; }` を置いても戻せる
+- 代償: 設定を書いていない利用者は、base を建て直した後の `claude` で確認プロンプトが出るようになる。CHANGELOG の `[Unreleased]` と利用者向け文書に、変わること・書く値・書く場所を載せる（要求仕様の受け入れ条件 8）。書く値は `permissions.defaultMode: "bypassPermissions"` と `skipDangerousModePermissionPrompt: true` である。今の振る舞いが要る利用者は、置き場所に `claude() { command claude --dangerously-skip-permissions "$@"; }` を置いても戻せる
 - 根拠: Value 2「利用者やツールが足した設定の置き場を用意し、作り直しでも残す」・Value 1「入った時点で使える」（MVV バージョン 1）。PRD1
 
 ### 決定 3: 権限の既定を利用者が選べるよう、devbase は `bypassPermissions` を設定へ書かず案内に留める
 
 - 質問: `claude` の定義を消したときに確認プロンプトを省く設定を、devbase が用意するか
 - 選んだ案: devbase は `~/.claude/settings.json` に `bypassPermissions` を書かない。イメージが写す初期の `settings.json` も今の hooks だけのまま変えない。利用者向け文書に書き方を置く
-- 理由: 利用者の設定は端末の外の起動（`claude -p`・VS Code の拡張）にも効くので、devbase が書くと、今 alias が確認を省いていた範囲（対話シェルで打った `claude`）より広い範囲で確認が消える。確認を省く範囲は、利用者が自分の設定に書いて広げる形にする。初期の `settings.json` は共通の側に無いときだけ写るので、そこへ入れても新しく使い始めた利用者にしか届かず、今の利用者と振る舞いが分かれる
+- 理由: 利用者の設定は、端末の外の起動（`claude -p`・VS Code の拡張）にも効く。devbase が書くと、今 alias が確認を省いていた範囲（対話シェルで打った `claude`）より広い範囲で確認が消える。確認を省く範囲は、利用者が自分の設定に書いて広げる形にする。初期の `settings.json` は共通の側に無いときだけ写る。そこへ入れても新しく使い始めた利用者にしか届かず、今の利用者と振る舞いが分かれる
 - 採らなかった案: イメージの初期の `settings.json` に `bypassPermissions` を入れる（新しいボリュームにだけ届き、既存の利用者と分かれる。確認を省く範囲が対話シェルから全経路へ黙って広がる）
 - 採らなかった案: entrypoint が既存の `settings.json` に値が無ければ足す（利用者の設定を黙って書き換える。要求仕様の受け入れ条件 10 と境界に反する）
 - 代償: 新しく使い始める利用者は、確認を省きたければ設定を 1 回書く手間がある。設定は共通のボリュームにあるので、1 回書けば全コンテナと作り直しの後に効く
@@ -94,7 +94,7 @@ flowchart LR
 
 - 質問: 中身が alias でなくなるので、ファイル名を変えるか
 - 選んだ案: `containers/base/ai-cli-aliases.sh` と `/etc/devbase/ai-cli-aliases.sh` の名前を保ち、ファイルの頭のコメントと仕様の文で「関数で定義する」と書く
-- 理由: 名前は `~/.bashrc` の行・Dockerfile・CI の ShellCheck の対象・3 つのテスト・4 つの仕様と利用者向け文書が指し、利用者も `/etc/devbase/ai-cli-aliases.sh` を読んで定義を確かめる。変えると、建て直す前のコンテナと後のコンテナで見るパスが分かれる
+- 理由: 名前は `~/.bashrc` の行・Dockerfile・CI の ShellCheck の対象・3 つのテスト・4 つの仕様と利用者向け文書が指す。利用者も `/etc/devbase/ai-cli-aliases.sh` を読んで定義を確かめる。変えると、建て直す前のコンテナと後のコンテナで見るパスが分かれる
 - 採らなかった案: `ai-cli-launchers.sh` などへ改名する（中身と名前は合うが、上の参照すべてと `~/.bashrc` の行が変わり、変更の範囲が不具合の直しを超える）
 - 代償: ファイル名と中身（関数）が合わない。仕様の題も「AI CLI alias の読み込み」のまま残るので、本文で関数であることを書く
 - 根拠: 根拠なし（MVV バージョン 1）
