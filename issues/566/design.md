@@ -1,6 +1,6 @@
 # base イメージ: Redmine の CLI を固定した版で入れ、ログインの設定を作り直しても残す（#566）
 
-これまでの開発コンテナには Redmine の CLI（`redmine`）が無く、人と AI がコンテナの中で Redmine のチケットを読み書きできなかった。この設計では、base イメージに CLI を固定した版で入れ、配布元の checksums で確かめてから置く。ログインの設定ファイルはグループのボリュームへ symlink で張り、新しい版を知らせる表示は環境変数で止める。採らなかった入れ方と設定の置き方は「決定の記録」に、配布元と入れ方の候補の調査は末尾の「外部の調査」にある。
+これまでの開発コンテナには Redmine の CLI（`redmine`）が無く、人と AI がコンテナの中で Redmine のチケットを読み書きできなかった。この設計では、base イメージに CLI を固定した版で入れ、配布物を、同じリリースの checksums と、承認のときに確かめて Dockerfile に固定した CPU ごとの sha256 の両方で確かめてから置く。この設計では、`redmine` のコマンドを、CLI の本体を呼ぶ小さなスクリプト（以下「呼び出しスクリプト」）にする。この設計の呼び出しスクリプトは、グループのボリュームの設定ファイルを直接指定し、設定を書き換えるコマンドを同じグループのコンテナの間で 1 つずつ走らせる。この設計では、ホームの `~/.redmine-cli.yaml` もグループのボリュームのファイルへの symlink にし、新しい版を知らせる表示とキーリングを環境変数で止める。採らなかった入れ方と設定の置き方は「決定の記録」に、配布元と入れ方の候補の調査は末尾の「外部の調査」にある。
 
 ## 今の姿
 
@@ -13,7 +13,7 @@ graph LR
     subgraph ビルド["base を建てる（containers/base/Dockerfile）"]
         B1[apt・npm の道具] --> B2[bao を検証して置く]
         B2 --> B3[確認の RUN]
-        B2 -.この設計で足す.-> R1[redmine を検証して置く]
+        B2 -.この設計で足す.-> R1[redmine の本体を検証して置き<br/>呼び出しスクリプトを置く]
     end
     subgraph 起動["コンテナの起動（containers/base/entrypoint.sh）"]
         L1[ホームのエントリを<br/>2 つのボリュームへ張る]
@@ -27,18 +27,22 @@ graph LR
 | 箇所 | 今の構造 |
 | --- | --- |
 | 単体のバイナリの入れ方 | OpenBao の CLI（`bao`）が先例である。`ARG BAO_VERSION` の 1 か所で版を固定し、`dpkg --print-architecture` で amd64・arm64 を選ぶ。同じリリースの checksums から対象の行を取り出す命令を独立させ、`sha256sum -c` が通ってから `tar -xzf` で `/usr/local/bin` へ `bao` だけを展開し、取得物を消す（`containers/base/Dockerfile:176-196`）。文言は `tests/containers/test_base_dockerfile_bao.py` が固定している |
-| ホームのエントリの永続化 | entrypoint のリンクの段が、一覧 `DEVBASE_GROUP_SETTINGS` のエントリをグループのボリューム（`/persistent/group`）へ symlink で張る（`containers/base/entrypoint.sh:203-213`）。リンクの先に実体が無ければ、リンクを張る関数 `devbase_link_setting` がプレースホルダの作成 `devbase_ensure_entry` を呼んで作る |
-| プレースホルダの中身 | 一覧 `DEVBASE_FILE_ENTRIES` に載ったエントリはファイル、載っていないエントリはディレクトリとして作る。一覧 `DEVBASE_JSON_FILE_ENTRIES` に載ったファイルには `{}` を書き、ほかのファイルは空のまま置く（`containers/base/entrypoint.sh:237-280`・`334-351`） |
+| ホームのエントリの永続化 | entrypoint のリンクの段が、一覧 `DEVBASE_GROUP_SETTINGS` のエントリをグループのボリューム（`/persistent/group`）へ symlink で張る（`containers/base/entrypoint.sh:203-213`）。リンクの先に実体が無ければ、リンクを張る関数 `devbase_link_setting` がプレースホルダの作成 `devbase_ensure_entry` を呼んで作る。ホームに通常のファイルやディレクトリがあれば、`rm -rf` で消してからリンクを張る |
+| プレースホルダの中身 | 一覧 `DEVBASE_FILE_ENTRIES` に載ったエントリはファイル、載っていないエントリはディレクトリとして作る。ファイルは、まず `devbase_create_entry` が空のファイルを排他で作り、作れたプロセスだけが後から中身を書く。一覧 `DEVBASE_JSON_FILE_ENTRIES` に載ったファイルには `{}` を書き、ほかのファイルは空のまま置く（`containers/base/entrypoint.sh:237-280`・`316-351`） |
+| ホームからの取り込み | 一覧 `DEVBASE_GROUP_HOME_SEED_SETTINGS` のエントリは、ホームに通常のファイルやディレクトリがあり、グループのボリュームに実体が無いときだけ、リンクを張る前にグループのボリュームへコピーする。実体が既にあればコピーせず、ホームのものはリンクを張るときに消える |
 | 環境変数の既定 | base の Dockerfile の `ENV` が、`docker exec` の非対話の処理を含むすべての起動に届く（例: `PLAYWRIGHT_BROWSERS_PATH`、`containers/base/Dockerfile:111-113`） |
 
 ## 文脈と制約
 
 - base に道具を足すことと、その版を決めることは、人の承認が要る操作である（`.ndf/mvv.md` の P1）。入れる版は要求の前提 1 の v2.20.3 とする
 - 入れ方は `bao` と同じ形（版の `ARG`・CPU の選択・checksums の検証の後の展開）にそろえる（要求の「前提とする取り決め」）
-- 設定ファイル `~/.redmine-cli.yaml` には API キーが平文で入る。グループのボリュームにだけ置き、共通のボリューム（`/persistent/ai`）には置かない（要求の前提 4）
+- CLI は、資格情報（API キーかパスワード）を設定ファイルかキーリングのどちらかに置く。キーリングを使える対話の環境では、ログインのときに保存先を尋ね、キーリングを勧める。設定ファイルを永続化して引き継げるのは、資格情報を設定ファイルに保存したプロファイルだけである。設定ファイルに保存した資格情報は平文で入る。そのため設定ファイルはグループのボリュームにだけ置き、共通のボリューム（`/persistent/ai`）には置かない（要求の前提 4）
 - CLI は設定ファイルの場所を `~/.redmine-cli.yaml` に固定して読む。場所を変える手段は `--config` のフラグだけで、環境変数は無い（LIB1 の `DefaultConfigPath`）
-- CLI は設定ファイルが symlink のとき、リンクの先を解いて、同じディレクトリに作った一時ファイルを rename で置き換える。リンクは残り、置いたファイルの権限は 0600 になる（LIB1 の `write.go`）
+- CLI は設定ファイルが symlink のとき、リンクの先を解いて、同じディレクトリに作った一時ファイルを rename で置き換える。リンクは残り、置いたファイルの権限は 0600 になる（LIB1 の `write.go`）。rename は書き込みの瞬間だけを原子的にする。読み込みから書き戻しまでの間は排他しないので、2 つのプロセスが同時にプロファイルを変えると、後から書いた側が先の変更を消す
 - CLI は設定ファイルが空のとき、古い形式の設定として読み、空のサーバの `default` プロファイルを作って書き戻す（LIB1 の `LoadProfiles`）
+- CLI は最後のプロファイルを消すと、リンクを解かないままのパスを `os.Remove` で消す（LIB1 の `DeleteProfile`）。ホームの symlink を指定して呼ぶと、消えるのはリンクだけで、リンクの先の資格情報は残る
+- CLI は、実行のときに `--server` か `REDMINE_SERVER` でプロファイルと別のオリジン（スキーム・ホスト・ポート）を指定されると、警告を出したうえで、保存した資格情報をその接続先へ送る（LIB1 の「Server overrides and stored credentials」）
+- 配布元の v2.20.3 のリリースは、GitHub の API で `immutable: false` である。同じ版のリリースの配布物と checksums は、配布元が後から差し替えられる
 - 非対話のセッションでは base を建てられない（`AGENTS.md` の落とし穴。macOS の Docker Desktop のキーチェーン）。実際のビルドの確認は要求の「検証手段」の手動確認で行う
 
 ## 解き方の全体像
@@ -46,22 +50,28 @@ graph LR
 ```mermaid
 graph TD
     subgraph イメージ["base イメージ（派生イメージも継ぐ）"]
-        V[ARG REDMINE_CLI_VERSION] --> D[CPU に合う tar.gz と<br/>checksums を取得]
-        D --> C{checksums の行があり<br/>sha256 が一致するか}
-        C -->|一致| X["/usr/local/bin/redmine を置き<br/>取得物を消す"]
+        V[ARG REDMINE_CLI_VERSION と<br/>CPU ごとの sha256] --> D[CPU に合う tar.gz と<br/>checksums を取得]
+        D --> C{checksums の行と<br/>固定した sha256 の両方に<br/>一致するか}
+        C -->|一致| X["本体を /usr/local/libexec/redmine-cli/redmine に置き<br/>取得物を消す"]
         C -->|行が無い・不一致| S[ビルドが止まる]
-        E[ENV REDMINE_NO_UPDATE_CHECK=1]
+        W["/usr/local/bin/redmine（呼び出しスクリプト）"] --> X
+        E[ENV REDMINE_NO_UPDATE_CHECK=1<br/>ENV REDMINE_NO_KEYRING=1]
     end
     subgraph コンテナ["base から作ったコンテナ"]
-        H["~/.redmine-cli.yaml（symlink）"] --> G["/persistent/group/.redmine-cli.yaml<br/>初回は profiles: {} を置く"]
+        W2[redmine を打つ] -->|"--config で直接指定<br/>書き換えはロックの下"| G["/persistent/group/.redmine-cli.yaml<br/>初回は profiles: {} を置く"]
+        H["~/.redmine-cli.yaml（symlink）"] --> G
     end
     X --> コンテナ
 ```
 
-- この設計では、base の Dockerfile に `redmine` を入れる RUN を `bao` の直後に足す。版・CPU の選択・検証・展開は `bao` と同じ形で書く。派生イメージは base を継ぐので、同じ版の `redmine` がどのイメージにも入る
-- この設計では、entrypoint のリンクの段が `~/.redmine-cli.yaml` をグループのボリュームのファイルへ張る。初めて張るときは、CLI が空の設定として読む `profiles: {}` を書いたファイルを置く。`redmine auth login` が書いた設定はグループのボリュームに残り、作り直したコンテナでも読める
-- この設計では、`ENV REDMINE_NO_UPDATE_CHECK=1` で新しい版を知らせる表示を止める。版は Dockerfile で固定するため、表示に従って上げる手段がコンテナに無いからである
-- この設計でも、資格情報はイメージに入れない。この設計では、設定ファイルはコンテナの起動のときにボリュームの上に作られ、イメージの層には入らない
+この設計では、次のように解く。
+
+- base の Dockerfile に、`redmine` の本体を入れる RUN を `bao` の直後に足す。版・CPU の選択・検証・展開は `bao` と同じ形で書き、検証には承認のときに確かめた CPU ごとの sha256 との照合を加える。派生イメージは base を継ぐので、同じ版の `redmine` がどのイメージにも入る
+- `redmine` のコマンドは呼び出しスクリプトにする。呼び出しスクリプトは、グループのボリュームの設定ファイルを `--config` で直接指定して本体を呼ぶ。最後のプロファイルを消したときも、本体がグループのボリュームの実体を消すので、資格情報は同じグループのすべてのコンテナから消える
+- 呼び出しスクリプトは、設定を書き換えるコマンドを、グループのボリュームのロックの下で 1 つずつ走らせる。保存した資格情報を別の接続先へ送る呼び出しは、本体を呼ばずに止める
+- entrypoint のリンクの段が、`~/.redmine-cli.yaml` をグループのボリュームのファイルへ張る。初めて張るときは、`profiles: {}` を書き終えたファイルを、既にあるファイルを上書きしない方法で置く。ホームに既に設定ファイルがあれば、消さずに別の名前で残して知らせる
+- `ENV REDMINE_NO_UPDATE_CHECK=1` で新しい版を知らせる表示を止め、`ENV REDMINE_NO_KEYRING=1` でキーリングを使わないようにする
+- この設計でも、資格情報はイメージに入れない。設定ファイルはコンテナの起動のときにボリュームの上に作られ、イメージの層には入らない
 
 ## ドメインモデル
 
@@ -69,25 +79,28 @@ graph TD
 
 | コンテキスト | 何の語が 1 つの意味に決まるか |
 | --- | --- |
-| base イメージの中身 | 「入れる版」「配布物」「checksums のファイル」。base の Dockerfile が持つ道具とその版 |
+| base イメージの中身 | 「入れる版」「配布物」「checksums のファイル」「固定した sha256」「本体」「呼び出しスクリプト」。base の Dockerfile が持つ道具とその版 |
 | コンテナのホームの永続化 | 「グループのボリューム」「プレースホルダ」「リンクの段」。どのホームのエントリをどのボリュームへ張るか |
 
-2 つの関係は、base イメージの中身の側が上流で、ホームの永続化の側はイメージに入った道具が書く設定の置き場を用意する（下流）。2 つは entrypoint がイメージに焼き込まれることでつながり、どちらも base を建て直すまで反映されない。
+2 つの関係は、base イメージの中身の側が上流で、ホームの永続化の側はイメージに入った道具が書く設定の置き場を用意する（下流）。2 つは entrypoint と呼び出しスクリプトがイメージに焼き込まれることでつながり、どちらも base を建て直すまで反映されない。
 
 ### 集約
 
 | 集約 | オーナー（書き換えてよいもの） | 根 | エンティティ | 値オブジェクト |
 | --- | --- | --- | --- | --- |
-| base に入れる道具 | base の Dockerfile | `redmine` を入れる RUN | 置いた実行ファイル `/usr/local/bin/redmine` | 入れる版・CPU の名前・sha256 の値 |
+| base に入れる道具 | base の Dockerfile | `redmine` を入れる RUN | 置いた本体 `/usr/local/libexec/redmine-cli/redmine` と呼び出しスクリプト `/usr/local/bin/redmine` | 入れる版・CPU の名前・CPU ごとの sha256 |
 | グループのボリュームへ張るエントリ | entrypoint のリンクの段 | 一覧 `DEVBASE_GROUP_SETTINGS` | ホームの symlink と、グループのボリュームの実体 | プレースホルダの中身 `profiles: {}` |
+| グループの Redmine の設定 | 呼び出しスクリプトを通した CLI | グループのボリュームの `.redmine-cli.yaml` | プロファイル | サーバの URL・資格情報 |
 
 ### 不変条件
 
 | # | 集約 | 条件 | 破れたときの扱い |
 | --- | --- | --- | --- |
-| I1 | base に入れる道具 | 入れる版の数字は Dockerfile の `ARG REDMINE_CLI_VERSION` の 1 か所にだけ書かれ、配布物と checksums の名前と URL はその値を参照する | テストが落ちる |
-| I2 | base に入れる道具 | checksums の対象の行が取れ、sha256 が一致してからでないと展開しない | ビルドが止まる。テストは命令の順序で落ちる |
+| I1 | base に入れる道具 | 入れる版の数字は Dockerfile の `ARG REDMINE_CLI_VERSION` の 1 か所にだけ書かれ、リリースの URL と checksums のファイルの名前はその値を参照する。配布物の tar.gz の名前（`redmine-cli-linux-${arch}.tar.gz`）には版が入らない | テストが落ちる |
+| I2 | base に入れる道具 | checksums の対象の行が取れて sha256 が一致し、さらに Dockerfile に固定した、その CPU の sha256 とも一致してからでないと展開しない | ビルドが止まる。テストは命令の順序で落ちる |
 | I3 | グループのボリュームへ張るエントリ | `~/.redmine-cli.yaml` の実体はグループのボリュームにだけあり、共通のボリュームには作らない | テストが落ちる |
+| I4 | グループのボリュームへ張るエントリ | グループのボリュームの `.redmine-cli.yaml` は、無いか、中身を書き終えたファイルかのどちらかで、空のファイルとして見えることが無い | テストが落ちる |
+| I5 | グループの Redmine の設定 | 呼び出しスクリプトを通した、設定を書き換えるコマンドは、同じグループのボリュームの上で同時に 1 つしか走らない | テストが落ちる |
 
 ### ドメインイベント
 
@@ -96,78 +109,135 @@ graph TD
 | # | イベント | 発生元 | 受け手 |
 | --- | --- | --- | --- |
 | E1 | 配布物と checksums のファイルを取得した | base の Dockerfile の RUN | 同じ RUN の検証（E2） |
-| E2 | 取得した配布物の sha256 を確かめた | 同じ RUN の `sha256sum -c` | 同じ RUN の展開（E3）。失敗すれば `set -e` でビルドが止まる |
-| E3 | `redmine` を `/usr/local/bin` へ展開し、取得物を消した | 同じ RUN | 確認の `redmine --version`、派生イメージのビルド（E4） |
-| E5 | 利用者が `redmine auth login` で設定ファイルを置いた | CLI | グループのボリュームの実体（symlink の先を CLI が置き換える） |
+| E2 | 取得した配布物の sha256 を確かめた | 同じ RUN の `sha256sum -c`（checksums の行と、固定した sha256 の 2 回） | 同じ RUN の展開（E3）。失敗すれば `set -e` でビルドが止まる |
+| E3 | 本体を `/usr/local/libexec/redmine-cli` へ展開し、取得物を消した | 同じ RUN | 確認の `redmine --version`（呼び出しスクリプトを通す）、派生イメージのビルド（E4） |
+| E5 | 利用者が `redmine auth login` で設定ファイルを置いた | 呼び出しスクリプトを通した CLI | グループのボリュームの実体（ロックの下で CLI が置き換える） |
 | E6 | コンテナを作り直した | `devbase up` など | entrypoint のリンクの段。既にある実体を消さずにリンクだけを張り直す |
+| E7 | 利用者が `redmine auth logout` で最後のプロファイルを消した | 呼び出しスクリプトを通した CLI | グループのボリュームの実体（CLI が消す）。同じグループの起動済みのコンテナは、次の `redmine` からプロファイルが 0 件と読む。次の起動のリンクの段がプレースホルダを置き直す |
 
 ## 非機能の実現方式
 
 | 大項目 | 要求の条件 | 実現方式 | 確かめ方 |
 | --- | --- | --- | --- |
 | セキュリティ | 取得した配布物は、配布元が同じリリースに置いた checksums で確かめたものだけを置く（条件 5） | 対象の行を `grep " ${tar}\$"` の独立した命令で取り出す。行末で合わせるのは、同じ名前で始まる `.sbom.json` の行を拾わないためである。取れた行を `sha256sum -c -` に渡し、通ってから展開する | Dockerfile の文言のテスト。手動確認で base を建てる |
+| セキュリティ | 配布元がリリースを差し替えても、承認した配布物だけを置く（条件 13） | Dockerfile に CPU ごとの sha256 を `ARG` で固定し、checksums の照合の後に、`"${固定した値}  ${tar}"` を `sha256sum -c -` に渡す | Dockerfile の文言のテスト |
 | セキュリティ | 資格情報をイメージに入れない（条件 7） | Dockerfile は設定ファイルを作らない。設定ファイルは entrypoint が起動のときにボリュームの上に作る | Dockerfile に `.redmine-cli.yaml` と `REDMINE_API_KEY`・`REDMINE_SERVER` が出ないことのテスト |
 | セキュリティ | 資格情報の設定ファイルをグループの外へ共有しない（条件 8） | `.redmine-cli.yaml` を `DEVBASE_GROUP_SETTINGS` にだけ載せ、`DEVBASE_SHARED_SETTINGS` には載せない | リンクの段のテストで、リンクの先がグループのボリュームで、共通のボリュームに実体が無いことを見る |
+| セキュリティ | 保存した資格情報を、プロファイルと別の接続先へ送らない（条件 16） | 呼び出しスクリプトが、接続先の上書きに資格情報の明示が伴わない呼び出しを止める（決定 6） | 呼び出しスクリプトのテスト。手動確認でテスト用の資格情報と接続先を使う |
+| 信頼性 | 同じグループの 2 台で同時にプロファイルを変えても、両方の変更が残る（条件 15） | 呼び出しスクリプトが、設定を書き換えるコマンドを `/persistent/group` の flock の下で走らせる（決定 4） | 呼び出しスクリプトのテスト。手動確認で 2 台から同時に変更する |
 | システム環境 | amd64・arm64 の両方で建つ（条件 4） | `dpkg --print-architecture` の値を配布物の名前の CPU の部分にそのまま使い、それ以外の値では対応していないことを出して `exit 1` する | Dockerfile の文言のテスト。手動確認で amd64 と arm64 の端末で建てる |
-| システム環境 | base の展開後の大きさの増分は、`redmine` の 1 ファイル分（amd64 で 34,881,696 バイト）に収まる | 取得・検証・展開・取得物の削除を 1 つの RUN に収め、展開するのは `redmine` だけにする（補完の `completions/` は取り出さない） | 手動確認で、`/tmp` に取得物が無いことと、展開後の大きさを建てる前と比べる |
+| システム環境 | base の展開後の大きさの増分は、`redmine` の 1 ファイル分（amd64 で 34,881,696 バイト）に収まる | 取得・検証・展開・取得物の削除を 1 つの RUN に収め、展開するのは `redmine` だけにする（補完の `completions/` は取り出さない）。呼び出しスクリプトは数 KB である | 手動確認で、`/tmp` に取得物が無いことと、展開後の大きさを建てる前と比べる |
 
 ## 決定の記録
 
-### 決定 1: 版をそろえて検証してから置くため、配布元のリリースの tar.gz を `bao` と同じ形で入れる
+### 決定 1: 版をそろえて検証してから置くため、配布元のリリースの tar.gz を `bao` と同じ形で入れ、CPU ごとの sha256 も固定する
 
-- 質問: `redmine` をどの経路で base に入れるか
-- 選んだ案: `bao` の RUN の直後に `ARG REDMINE_CLI_VERSION=2.20.3` と RUN を 1 つ足す。RUN は次の順に進む
-  1. 配布物 `redmine-cli-linux-${arch}.tar.gz` と checksums `redmine-cli_${REDMINE_CLI_VERSION}_checksums.txt` を同じリリースから取る
-  2. checksums から対象の行を取り出し、`sha256sum -c` で確かめる
-  3. `tar -xzf <tar.gz> --no-same-owner -C /usr/local/bin redmine` で実行ファイルだけを置く
-  4. 取得物を消し、`redmine --version` で確かめる
-- 理由: 配布元は Linux の amd64・arm64 向けの tar.gz と checksums を毎リリースに置いている（LIB1）。リポジトリに同じ形の先例（`bao`）とテストがあり、版を 1 か所で固定し、検証の前に展開しない形をそのまま使える。tar.gz の中のファイルの所有者は `runner` で、root で展開すると所有者の番号がそのまま残る。`--no-same-owner` を付けるのはそのためである
+- 質問: `redmine` をどの経路で base に入れ、取得した配布物をどう確かめるか
+- 選んだ案: `bao` の RUN の直後に、次の 3 つの `ARG` と RUN を 1 つ足す
+  - `ARG REDMINE_CLI_VERSION=2.20.3`
+  - `ARG REDMINE_CLI_SHA256_AMD64=fff2e601ab37953ce0a3e195b188c157bd83b39e28d80fbd79dd8df6d9ed5c22`
+  - `ARG REDMINE_CLI_SHA256_ARM64=e026194ca43c506304d8731085461278897460e74c0ae9a0dfcac02ab155d31c`
+
+  RUN は次の順に進む。
+
+  1. CPU に合わせて、配布物の名前 `redmine-cli-linux-${arch}.tar.gz` と固定した sha256 を選ぶ
+  2. 配布物と checksums `redmine-cli_${REDMINE_CLI_VERSION}_checksums.txt` を、同じリリース（`https://github.com/aarondpn/redmine-cli/releases/download/v${REDMINE_CLI_VERSION}`）から取る
+  3. checksums から対象の行を取り出し、`sha256sum -c` で確かめる
+  4. 固定した sha256 と配布物の名前を並べた行を `sha256sum -c` に渡し、もう一度確かめる
+  5. `tar -xzf <tar.gz> --no-same-owner -C /usr/local/libexec/redmine-cli redmine` で本体だけを置く
+  6. 取得物を消す。呼び出しスクリプト（決定 4）を `COPY` した後に、`redmine --version` で確かめる
+- 理由: 配布元は Linux の amd64・arm64 向けの tar.gz と checksums を毎リリースに置いている（LIB1）。リポジトリに同じ形の先例（`bao`）とテストがあり、版を 1 か所で固定し、検証の前に展開しない形をそのまま使える。ただし v2.20.3 のリリースは差し替えができる（`immutable: false`）。同じリリースの checksums だけで確かめると、配布物と checksums がそろって差し替えられたとき、同じ版の指定で別の配布物を受け入れる。承認のときに確かめた sha256 を版と一緒に固定すれば、同じ devbase のコミットからは同じ本体しか入らない。tar.gz の中のファイルの所有者は `runner` で、root で展開すると所有者の番号がそのまま残る。`--no-same-owner` を付けるのはそのためである
 - 採らなかった案: 配布元のインストールスクリプトをパイプで実行する（LIB2。`~/.local/bin` に置く形で、版の固定と sha256 の検証を Dockerfile の側で縛れない）
 - 採らなかった案: `go install` で手元で建てる（LIB3。base に Go のツールチェーンが無く、建てるために入れると base の大きさが `redmine` の 1 ファイル分を超える）
 - 採らなかった案: GitHub のアーティファクトの証明（STD1）を `gh attestation verify` で確かめる。ビルドの中で GitHub の API に認証して問い合わせる必要があるが、`devbase build` に認証情報を渡す経路が無い
-- 代償: checksums のファイルは署名されておらず、同じリリースの中身が差し替えられたときは検出できない。版を上げるたびに、P1 の承認を経て `ARG` の値とテストの期待値を直す
+- 採らなかった案: checksums の照合だけにする（`bao` と同じ）。上のとおり、差し替えられたリリースを検出できない
+- 代償: 版を上げるたびに、P1 の承認を経て、版と 2 つの sha256 の `ARG` の値とテストの期待値を一緒に直す。配布元がリリースを差し替えると、同じ版のままビルドが止まる。そのときは、差し替えの理由を確かめてから、P1 の承認を経て値を直す
 - 作り方: ライブラリやサービスを使う
 - 比べた候補: LIB1 / LIB2 / LIB3 / STD1
-- 根拠: Value 1「よく使う道具は base に入れ、版を固定する」/ P1（MVV バージョン 1）
+- 根拠: Value 1（MVV バージョン 1）
 
-### 決定 2: ログインの設定を作り直しても残すため、`~/.redmine-cli.yaml` をグループのボリュームのファイルへ張り、初回は `profiles: {}` を置く
+### 決定 2: ログインの設定を作り直しても残すため、`~/.redmine-cli.yaml` をグループのボリュームのファイルへ張り、初回は書き終えた `profiles: {}` を置く
 
-- 質問: 設定ファイルをどこに永続化し、初めて張るときのリンクの先に何を置くか
-- 選んだ案: `.redmine-cli.yaml` を一覧 `DEVBASE_GROUP_SETTINGS` と `DEVBASE_FILE_ENTRIES` に足す。あわせて、`.redmine-cli.yaml` だけを持つ新しい一覧 `DEVBASE_REDMINE_CONFIG_ENTRIES` を置く。プレースホルダの作成 `devbase_ensure_entry` では、ファイルを作れたプロセスだけが、この一覧のファイルへ `profiles: {}` と改行を書く。この処理は、JSON のファイルへ `{}` を書く今の処理と並べて置く
-- 理由: CLI は設定ファイルの場所を変える環境変数を持たず、ホームの `~/.redmine-cli.yaml` を読む。symlink の先を解いて rename で置き換えるので、リンクの段の既存の仕組みにエントリを 1 つ足すだけで残せる。空のファイルを置くと、CLI が古い形式として読み、空のサーバの `default` プロファイルを作って書き戻す。`profiles: {}` なら、CLI はファイルが無いときと同じく「プロファイルが 0 件」と読む
+- 質問: 設定ファイルをどこに永続化し、初めて張るときのリンクの先に何をどう置くか
+- 選んだ案: `.redmine-cli.yaml` を一覧 `DEVBASE_GROUP_SETTINGS` と `DEVBASE_FILE_ENTRIES` に足す。あわせて、`.redmine-cli.yaml` だけを持つ新しい一覧 `DEVBASE_REDMINE_CONFIG_ENTRIES` を置く。プレースホルダの作成 `devbase_ensure_entry` は、この一覧のファイルを、空のファイルを先に作る今の方法では作らない。次の順に置く
+  1. 同じディレクトリに、プロセス番号を名前に含む一時ファイルを作り、`profiles: {}` と改行を書く
+  2. perl の `link()`（link(2)）で一時ファイルを本来の名前へ結ぶ。link(2) は、本来の名前が既にあれば失敗し、上書きしない
+  3. 結べても結べなくても、一時ファイルを消す
+- 理由: CLI は設定ファイルの場所を変える環境変数を持たず、ホームの `~/.redmine-cli.yaml` を読む。symlink の先を解いて rename で置き換えるので、リンクの段の既存の仕組みにエントリを 1 つ足すだけで、呼び出しスクリプトを通さない読み書きも同じ実体に届く。空のファイルを置くと、CLI が古い形式として読み、空のサーバの `default` プロファイルを作って書き戻す。`profiles: {}` なら、CLI はファイルが無いときと同じく「プロファイルが 0 件」と読む。今の方法（空のファイルを排他で作り、作れたプロセスが後から書く）では、空のファイルを置いた直後に起動が中断すると、次の起動は既にあるファイルとして扱い、中身を書かない。ロックを待ち切れずにロックなしで進む起動からも、書く前の空のファイルが見える。書き終えたファイルを link(2) で結べば、本来の名前には書き終えたファイルしか現れない。base の `ln`（uutils）は同時に呼んだときの振る舞いを確かめていないため、`mkdir` と同じく perl から呼ぶ
 - 採らなかった案: 空のファイルのままにする（`redmine auth list` に使えない `default` プロファイルが残り、ログインの後も消えない）
+- 採らなかった案: 今の方法で空のファイルを作った後に `profiles: {}` を書く。上のとおり、中断と同時起動で空のファイルが残るか見える
 - 採らなかった案: リンクの先を作らずに、先の無い symlink を張る。CLI は先の無いリンクもたどって書ける。しかしリンクの段は「リンクの先に必ず実体を用意する」ことを前提に、張り替えと確かめを組んでいる。このエントリだけ例外にすると、先の無いリンクを張り替える今の扱いと食い違う
-- 採らなかった案: `redmine` を包む関数で `--config /persistent/group/.redmine-cli.yaml` を渡す。受け入れ条件 8 は symlink を求める。また包む関数は対話のシェルにしか届かず、AI が `docker exec` で打つ非対話の処理には届かない
-- 代償: 設定ファイルの種類ごとに、空のときの読まれ方を確かめてプレースホルダを決める必要がある。一覧が 1 つ増える
+- 代償: 設定ファイルの種類ごとに、空のときの読まれ方を確かめてプレースホルダを決める必要がある。一覧が 1 つ増える。中断した起動の一時ファイルは残る（中身は `profiles: {}` だけで、秘密を含まない）
 - 作り方: 自前で作る
 - 比べた候補: LIB1
-- 根拠: Value 2「作り直しで失わない」/ Value 3「プロジェクトごとの設定・機密・データを分け」（MVV バージョン 1）
+- 根拠: Value 2（MVV バージョン 1）
+- 根拠: Value 3（MVV バージョン 1）
 
 ### 決定 3: 上げる手段の無い更新の案内を出さないため、base の `ENV` で `REDMINE_NO_UPDATE_CHECK=1` を設定する
 
 - 質問: 新しい版を知らせる表示をどこで止めるか
 - 選んだ案: base の Dockerfile で、`redmine` を入れる RUN より前に `ENV REDMINE_NO_UPDATE_CHECK=1` を置く
-- 理由: `ENV` は対話のシェル・`docker exec` の非対話の処理・派生イメージのすべてに届く。CLI はこの値が `1` か `true` のとき起動のときの更新の確認を飛ばす（LIB1）。版は Dockerfile で固定し、`/usr/local/bin` は利用者が書けないので、表示が勧める `redmine update` はコンテナでは使えない
+- 理由: `ENV` は対話のシェル・`docker exec` の非対話の処理・派生イメージのすべてに届く。CLI はこの値が `1` か `true` のとき起動のときの更新の確認を飛ばす（LIB1）。版は Dockerfile で固定し、`/usr/local/libexec` は利用者が書けないので、表示が勧める `redmine update` はコンテナでは使えない
 - 採らなかった案: 作り直しても残るシェルの設定（`~/.shellrc.d`）で設定する（対話のシェルにしか届かず、`docker exec` で打つ処理には届かない）
 - 採らなかった案: 止めずに残す。端末の画面で打つたびに、従えない案内が出る。なお CLI は標準エラーが端末でないときは確認を飛ばすので、止めない場合に案内を見るのは人だけになる
 - 代償: 配布元が新しい版を出しても、コンテナの中では気づけない。版を上げる契機は base の保守の側で持つ
-- 根拠: Value 1「よく使う道具は base に入れ、版を固定する」（MVV バージョン 1）
+- 根拠: Value 1（MVV バージョン 1）
 
-### 決定 4: 最後のプロファイルを消したときの振る舞いを利用者が読めるよう、リンクの段は変えずに文書で案内する
+### 決定 4: ログアウトをグループ全体に効かせ、同時の変更を失わないため、呼び出しスクリプトがグループのボリュームの設定ファイルを直接指定し、書き換えをロックの下で走らせる
 
-- 質問: CLI が最後のプロファイルを消すと設定ファイルの symlink ごと消す振る舞いに、リンクの段で手当てをするか
-- 選んだ案: リンクの段の扱いは変えない。`docs/user/container-operations.md` に次の 2 点を書く
-  - 最後のプロファイルを `redmine auth logout` で消すと、ホームの symlink が消える。グループのボリュームの実体には、消したプロファイルが残る
-  - 資格情報をすべて消すときは、`/persistent/group/.redmine-cli.yaml` を消す
-- 理由: CLI はプロファイルが 0 件になると、解いていないパス（ホームの symlink）を `os.Remove` で消す（LIB1 の `DeleteProfile`）。リンクの先は書き換わらない。次にコンテナを起動したときにリンクの段が同じ実体へ張り直すので、消したプロファイルが戻る。一方、今のリンクの段には、ホームの通常のファイルをグループのボリュームへ取り込む仕組みがある（一覧 `DEVBASE_GROUP_HOME_SEED_SETTINGS` の扱い）。この仕組みは、既にある実体を上書きしない。ホームのファイルで実体を上書きする形にすると、この約束を破る
-- 採らなかった案: リンクの段で、ホームにある通常のファイルの `.redmine-cli.yaml` をグループのボリュームの実体へ上書きする。同じグループの別のコンテナが書いた新しい設定を、古いホームのファイルで上書きし得る
-- 代償: 最後のプロファイルを消した後にログインし直すと、そのコンテナの中ではホームの通常のファイルに書かれ、次の起動で消える。利用者が文書の手順で実体を消す必要がある
-- 根拠: Value 2「作り直しで失わない」・Value 3「確認なしに持ち込まない」（MVV バージョン 1）
+- 質問: 最後のプロファイルを消しても資格情報が残る問題と、同じグループの 2 台が同時にプロファイルを変えると一方の変更が消える問題を、どこで防ぐか
+- 選んだ案: CLI の本体は `/usr/local/libexec/redmine-cli/redmine` に置き、`/usr/local/bin/redmine` には呼び出しスクリプト（リポジトリの `containers/base/redmine-wrapper`）を `COPY --chmod=0755` で置く。呼び出しスクリプトは次のように動く
+  1. 利用者が `--config` を渡していれば、何も足さずに本体を `exec` する（ロックもしない）
+  2. `/persistent/group` がディレクトリなら、`--config /persistent/group/.redmine-cli.yaml` を足して本体を呼ぶ。無ければ（ボリュームを付けずに起動したときなど）、何も足さずに本体を `exec` する
+  3. 設定を書き換えるコマンドは、`/persistent/group` のディレクトリそのものに flock を掛けてから本体を呼ぶ。設定を書き換えるコマンドの一覧は、実装のときに v2.20.3 のソースで `SaveProfile`・`SaveProfiles`・`DeleteProfile`・`SetActiveProfile` を呼ぶコマンドを洗い出して決め、テストで固定する（少なくとも `auth` の配下を含む）。ロックを 60 秒待っても取れなければ、「同じグループの別のコンテナが Redmine の設定を書き換え中」と出して、本体を呼ばずに終了コード 75 で終わる。ほかのコマンドはロックを掛けない
+  4. 接続先の上書きは決定 6 のとおり確かめる
+- 理由: 本体へ渡す設定ファイルをグループのボリュームの実体にすると、最後のプロファイルを消したときに `DeleteProfile` が消すのは実体になる。資格情報は、同じグループの起動済みのコンテナからも、次の起動の後も消える（次の起動のリンクの段は、プロファイルが 0 件のプレースホルダを置く）。ログインし直したときも実体へ書くので、ホームに通常のファイルができず、再起動や作り直しで設定を失わない。CLI の rename は書き込みの瞬間しか守らないので、読み込みから書き戻しまでを flock で囲む。flock は同じボリュームを付けた別のコンテナの間でも効く（リンクの段が共通のボリュームで同じ方法を使っている）。呼び出しスクリプトは `PATH` の上の実行ファイルなので、対話のシェルにも `docker exec` で打つ非対話の処理にも届く。ロックを待ち切れないときに止めるのは、ロックなしで進むと変更が消え得るためである。リンクの段がロックを待ち切れずに進むのとは違い、ここで止めても利用者が打ち直せば済む
+- 採らなかった案: リンクの段は変えずに、文書で案内するだけにする（この設計の前の案）。最後のプロファイルを消しても、同じグループの起動済みの別のコンテナでは削除したはずの API キーで操作を続けられる。ログインし直した設定はホームの通常のファイルに書かれ、次の起動でリンクの段が `rm -rf` で消す。同時の変更も守れない
+- 採らなかった案: リンクの段で、ホームにある通常のファイルの `.redmine-cli.yaml` をグループのボリュームの実体へ上書きする。同じグループの別のコンテナが書いた新しい設定を、古いホームのファイルで上書きし得る。消した資格情報も、起動済みの別のコンテナには残る
+- 採らなかった案: 設定ファイルを bind mount にして、`os.Remove` を失敗させる。最後のプロファイルのログアウトが失敗で終わり、資格情報を消せない
+- 採らなかった案: シェルの関数で `--config` を渡す。関数は対話のシェルにしか届かず、AI が `docker exec` で打つ非対話の処理には届かない
+- 代償: 本体を直接呼ぶと、呼び出しスクリプトの守りは効かない（ホームの symlink を通して同じ実体を読み書きするが、ロックは無く、最後のプロファイルを消すとリンクだけが消える）。利用者向けの文書に、`redmine` のコマンドを使うよう書く。`redmine auth login` を対話で打っている間はロックを持つので、同じグループの別のコンテナの書き換えは最大 60 秒待って止まる。最後のプロファイルを消した後、次の起動までホームの symlink は先の無いリンクになる（CLI はファイルが無いときと同じく 0 件と読む）
+- 作り方: 自前で作る
+- 比べた候補: LIB1
+- 根拠: Value 2（MVV バージョン 1）
+- 根拠: Value 3（MVV バージョン 1）
+
+### 決定 5: 作り直しても資格情報を引き継げるよう、コンテナではキーリングを使わない
+
+- 質問: CLI がキーリングに資格情報を置く使い方を、コンテナでどう扱うか
+- 選んだ案: base の Dockerfile で `ENV REDMINE_NO_KEYRING=1` を置く。CLI はキーリングを読みも書きもしなくなり、ログインのときに保存先を尋ねない。資格情報は常に設定ファイルに入る。利用者向けの文書に、コンテナではキーリングを使わないことと、キーリングに保存したプロファイルの設定ファイルを持ち込んでも、そのコンテナでは認証できないことを書く
+- 理由: 設定ファイルを永続化して引き継げるのは、資格情報を設定ファイルに保存したプロファイルだけである。キーリングはコンテナの層かホストの側にあり、グループのボリュームに入らないので、作り直したコンテナではプロファイルが残っても認証できない。CLI はキーリングを使える対話の環境ではキーリングを勧めるため、止めないと利用者が引き継げない側を選び得る
+- 採らなかった案: キーリングを使えるコンテナではキーリングに任せる。作り直しで資格情報を失い、プロファイルだけが残る
+- 代償: 資格情報は平文で設定ファイルに入る。グループのボリュームの外へ出さないことで守る（決定 2・I3）
+- 根拠: Value 2（MVV バージョン 1）
+
+### 決定 6: 保存した資格情報を別のサーバへ送らないため、呼び出しスクリプトが接続先の上書きを確かめる
+
+- 質問: CLI が、接続先を上書きされたときにも保存した資格情報を送る振る舞いを、どう扱うか
+- 選んだ案: 呼び出しスクリプトは、`--server`（`--server=` を含む）か環境変数 `REDMINE_SERVER` で接続先が上書きされたとき、資格情報の明示（`--api-key-file`・`--api-key`・`REDMINE_API_KEY`・`REDMINE_PASSWORD` のどれか）が無ければ、本体を呼ばずに終了コード 2 で終わる。このとき、別の接続先には資格情報を明示して渡すこと（`--api-key-file` か、環境変数 `REDMINE_API_KEY`）を出す。`redmine auth login` は、`--server` がログイン先そのものなので除く
+- 理由: CLI は別のオリジンへ送る前に警告を出すが、送ることは止めない。警告は AI の非対話の処理では読まれずに流れる。オリジンの比べ方を呼び出しスクリプトで正しく再現するのは難しいので、同じオリジンへの上書きも含めて、資格情報の明示を求める側に倒す
+- 採らなかった案: CLI の警告に任せる。上のとおり送ることは止まらない
+- 代償: 同じサーバへの上書きでも、資格情報の明示が要る
+- 根拠: Value 3（MVV バージョン 1）
+
+### 決定 7: 利用者が既に持つ設定を失わないため、ホームの設定ファイルは消さずに別の名前で残し、グループのボリュームへの移し方は利用者に任せる
+
+- 質問: リンクの段がホームに通常のファイルの `~/.redmine-cli.yaml` を見つけたとき（プロジェクトのイメージが置いた場合など）と、利用者が手で CLI を入れて設定を持っていた場合に、どう扱うか
+- 選んだ案: 次のように扱う
+  - リンクの段は、ホームの `~/.redmine-cli.yaml` が通常のファイルなら、`rm -rf` で消さずに `~/.redmine-cli.yaml.devbase-kept-<UTC の時刻>` へ名前を変えてから、リンクを張る。名前を変えたこと、変えた後のファイル名、グループのボリュームへ移す手順の案内先を、起動のログに出す
+  - リンクの段は、ホームの設定ファイルをグループのボリュームへ自動でコピーしない（一覧 `DEVBASE_GROUP_HOME_SEED_SETTINGS` に載せない）
+  - 利用者向けの文書に、移す手順を書く。作り直す前のコンテナで、`/persistent/group/.redmine-cli.yaml` が無いことを確かめてから、`cp -n ~/.redmine-cli.yaml /persistent/group/.redmine-cli.yaml` と `chmod 600` を打つ。実体が既にあるときは、新しいコンテナで `redmine auth login` を打ってプロファイルを足す
+- 理由: 作り直す前のホームはコンテナの層にあり、新しいコンテナからは読めない。移すには、作り直す前に利用者が自分で写すしかない。プロジェクトのイメージが置いた設定は、そのプロジェクトのものである。グループのボリュームへ自動で写すと、同じグループの別のプロジェクトへ確認なしに持ち込む。実体が既にあるときに上書きすると、同じグループの別のコンテナが書いた設定を失う。名前を変えて残せば、中身を失わずに、どこへ移すかを利用者が決められる
+- 採らなかった案: 一覧 `DEVBASE_GROUP_HOME_SEED_SETTINGS` に載せて、実体が無ければ自動でコピーする。プロジェクトのイメージが置いた設定を、確認なしに同じグループのほかのプロジェクトへ広げる
+- 採らなかった案: 今のリンクの段のまま、ホームのファイルを `rm -rf` で消す。利用者の接続先とログインの設定を確認なしに失う
+- 代償: 名前を変えたファイルはホームに残り、資格情報を含み得る。コンテナを作り直すと消える。利用者が移すか消すかを決めるまで、平文のまま残る
+- 根拠: Value 2（MVV バージョン 1）
+- 根拠: Value 3（MVV バージョン 1）
 
 ## 影響と危険
 
-- **働く範囲**: このリポジトリの base イメージと entrypoint。base を建て直し、コンテナを作り直した利用者のコンテナで働く。建て直さない利用者の使い方は変わらない
-- **プロジェクトごとに違うもの**: 無い。Redmine のサーバと API キーは利用者が `redmine auth login` の引数と対話で渡し、イメージにも devbase の設定にも置かない
+- **働く範囲**: このリポジトリの base イメージと entrypoint。base を建て直し、派生イメージを使う場合はそれも建て直し、その後にコンテナを作り直した利用者のコンテナで働く。php などの派生イメージは、base を建て直しただけでは更新されない。建て直さない利用者の使い方は変わらない
+- **プロジェクトごとに違うもの**: 無い。Redmine のサーバと API キーはイメージにも devbase の設定にも置かない。利用者は `redmine auth login` で渡す。サーバの URL は引数か対話で指定する。API キーは、表示されない対話の入力か、`--api-key-file` で渡す（コマンドラインの引数の `--api-key` には書かない。コマンドの履歴やプロセスの一覧に残るため）
 - **当たるモード**: `standard`
 
 壊れうる箇所と扱い:
@@ -178,49 +248,59 @@ graph TD
 | `tests/containers/test_base_dockerfile_bao.py` の「版の数字は 1 か所」のテスト | `2.6.\d+` の形だけを数えるので、`2.20.3` は当たらない | 変えない。`redmine` 用のテストは別のファイルに置く |
 | 確定仕様 `docs/specifications/container-link-stage.md`・`docs/specifications/base-image-contents.md` | プレースホルダの中身と base の道具の記述が、実装の後に古くなる | 実装の完了の後、確定仕様化で直す（`issues/` の文書を移す工程） |
 | スナップショット | グループのボリュームを控えるスナップショットに、API キーを含む設定ファイルが入る | 今の Claude Code や gcloud の認証情報と同じ扱いで、変えない |
-| 最後のプロファイルの logout | ホームの symlink が消え、グループのボリュームに古い設定が残る | 決定 4 のとおり文書で案内する |
+| 最後のプロファイルの logout | 呼び出しスクリプトを通さずに本体を直接呼ぶと、ホームの symlink だけが消え、グループのボリュームに資格情報が残る | 決定 4 のとおり、利用者向けの文書に `redmine` のコマンドを使うよう書く |
+| 利用者向けの文書の資格情報の扱い | 資格情報を全部消すために `/persistent/group/.redmine-cli.yaml` を手で消すと、同じグループの全プロファイルが消える | 利用者向けの文書で、通常は `redmine auth logout` で消すこと、ファイルを手で消すと同じグループの全プロファイルに及ぶことを書く（条件 14） |
 | 並行する変更 | `CHANGELOG.md` の `[Unreleased]` でぶつかりやすい（`AGENTS.md`） | 両側の記入を残して解く |
 
 ## テスト設計
 
-Dockerfile と entrypoint の振る舞いは、Docker を起動しないテストで縛る。実際のビルドとコンテナは、要求の「検証手段」の手動確認で見る。
+Dockerfile と entrypoint と呼び出しスクリプトの振る舞いは、Docker を起動しないテストで縛る。呼び出しスクリプトのテストは、本体の代わりに、受け取った引数を書き出すスクリプトを置いて走らせる。実際のビルドとコンテナは、要求の「検証手段」の手動確認で見る。
 
 | 受け入れ条件・不変条件 | どの振る舞いで縛るか | どう壊したら落ちるべきか |
 | --- | --- | --- |
-| 1 | 手動確認: base から作ったコンテナで `redmine --version` が 0 で終わり 2.20.3 を示す。Dockerfile の RUN の最後に `redmine --version` がある | RUN から `redmine --version` を消すと文言のテストが落ちる |
+| 1 | 手動確認: base から作ったコンテナで `redmine --version` が 0 で終わり 2.20.3 を示す。Dockerfile の最後の確認に `redmine --version` がある | `redmine --version` を消すと文言のテストが落ちる |
 | 2 | 手動確認: php から作ったコンテナで `redmine --version` が条件 1 と同じ版を示す | — （派生イメージの Dockerfile は変えない） |
-| 3・I1 | Dockerfile の本文（コメントを除く）で `ARG REDMINE_CLI_VERSION=2.20.3` が 1 行あり、`2.20.3` がほかに出ない。配布物と checksums の名前と URL が `${REDMINE_CLI_VERSION}` を参照する | URL か checksums の名前に版の数字を直に書くと落ちる |
-| 4 | RUN が `dpkg --print-architecture` で amd64・arm64 を選び、それ以外で `exit 1` する。配布物の名前が `redmine-cli-linux-${…arch}.tar.gz` の形である | arm64 の分岐を消す・それ以外の分岐を消すと落ちる |
-| 5・I2 | checksums の行を行末で合わせて取り出す命令が独立し、`set -eux` の下にある。`sha256sum -c` が `tar -xzf` より前にある。grep を sha256sum へ直にパイプしていない | 検証を展開の後へ動かす・行末の `$` を外す・grep をパイプの先頭に置くと落ちる |
+| 3・I1 | Dockerfile の本文（コメントを除く）で `ARG REDMINE_CLI_VERSION=2.20.3` が 1 行あり、`2.20.3` がほかに出ない。リリースの URL と checksums のファイルの名前が `${REDMINE_CLI_VERSION}` を参照する。配布物の名前は `redmine-cli-linux-${…arch}.tar.gz` の形で、版を含まない | URL か checksums の名前に版の数字を直に書くと落ちる |
+| 4 | RUN が `dpkg --print-architecture` で amd64・arm64 を選び、それ以外で `exit 1` する | arm64 の分岐を消す・それ以外の分岐を消すと落ちる |
+| 5・I2 | checksums の行を行末で合わせて取り出す命令が独立し、`set -eux` の下にある。`sha256sum -c` が `tar -xzf` より前にある。grep を sha256sum へ直にパイプしていない。パイプにすると、`pipefail` の無い `set -e` の下では grep の終了コードが捨てられ、行が無いときに止まるかどうかが、空の入力を受けた `sha256sum -c -` の振る舞いに頼ることになる。grep を独立した命令にすれば、行が無いときに grep の失敗で `set -e` が確実にビルドを止める（`bao` のテストと同じ理由） | 検証を展開の後へ動かす・行末の `$` を外す・grep をパイプの先頭に置くと落ちる |
 | 6 | RUN が `redmine` だけを展開し、取得した tar.gz と checksums を同じ RUN で消す。手動確認で `/tmp` に残っていない | 削除を消す・`tar` の対象から `redmine` を外して全部を展開すると落ちる |
 | 7 | Dockerfile の本文に `.redmine-cli.yaml`・`REDMINE_API_KEY`・`REDMINE_SERVER` が出ない | Dockerfile で設定ファイルを作ると落ちる |
 | 8・I3 | リンクの段を一時のルートで走らせると、`~/.redmine-cli.yaml` がグループのボリュームのファイルを指す symlink になり、共通のボリュームに実体が無い。実体はファイルで、中身は `profiles: {}` である | エントリを共通の一覧へ動かす・ファイルの一覧から外す（ディレクトリになる）・プレースホルダを空にすると落ちる |
-| 9 | リンクの段を同じグループのボリュームで 2 回走らせ、間に実体へ書いた中身が 2 回目の後も残る。手動確認で `redmine auth login` の後に作り直し、`redmine config` が同じプロファイルとサーバを示す | 2 回目でプレースホルダを書き直すように壊すと落ちる |
+| 9 | リンクの段を同じグループのボリュームで 2 回走らせ、間に実体へ書いた中身が 2 回目の後も残る。手動確認は要求の検証手段のとおり、テスト用の Redmine とテスト専用の API キーで行う | 2 回目でプレースホルダを書き直すように壊すと落ちる |
 | 10 | Dockerfile の本文に `ENV REDMINE_NO_UPDATE_CHECK=1` があり、`redmine` を入れる RUN より前にある | ENV を消す・値を `0` にすると落ちる |
 | 11 | 手動確認: `docs/user/container-operations.md` の base の道具の説明に、`redmine` を base に入れる理由（NDF の工程が使い版をそろえる・依存の無い単体のバイナリ）がある | — |
 | 12 | `env -u DEVBASE_ROOT uv run --locked pytest tests/ -q` が通る | 既存のテストを壊すと落ちる |
+| 13・I2 | Dockerfile の本文に `ARG REDMINE_CLI_SHA256_AMD64=fff2e601…5c22` と `ARG REDMINE_CLI_SHA256_ARM64=e026194c…d31c` が 1 行ずつあり、値がほかに出ない。CPU の分岐で固定した値を選び、固定した値による `sha256sum -c` が `tar -xzf` より前にある | 固定した値の照合を消す・展開の後へ動かすと落ちる |
+| 14・E7 | 呼び出しスクリプトを一時のルートで走らせると、`--config` を渡さない呼び出しで、本体が `--config <グループのボリューム>/.redmine-cli.yaml` を受け取る。利用者が `--config` を渡したときは足さない。手動確認: 同じグループのボリュームを付けた 2 台で、片方から最後のプロファイルを `redmine auth logout` で消すと、もう片方の `redmine auth list` が 0 件を示し、再起動した後も 0 件である。ログインし直した設定が、再起動と作り直しの後も残る。`docs/user/container-operations.md` に、ログアウトがグループ全体に効くこと、ファイルを手で消すと同じグループの全プロファイルに及ぶこと、`redmine` のコマンドを使うことが書かれている | `--config` を足す処理を消すと落ちる |
+| 15・I5 | 設定を書き換えるコマンドの一覧の各コマンドで、呼び出しスクリプトが `/persistent/group` の flock を持ったまま本体を呼ぶ。本体の代わりに、設定を読んで待ってから書き戻すスクリプトを置き、2 つを同時に走らせると、両方の変更が残る。ロックを待ち切れないと本体を呼ばずに 75 で終わる。手動確認: 同じグループの 2 台で、別々のプロファイルを同時に `redmine auth logout` で消すと、両方が消える | ロックを外すと、どちらかの変更が消えて落ちる |
+| 16 | `--server` か `REDMINE_SERVER` があり資格情報の明示が無いと、本体を呼ばずに 2 で終わる。`redmine auth login --server …` と、`--api-key-file` を伴う呼び出しは本体を呼ぶ。手動確認: テスト用の資格情報で保存したプロファイルで、別のテスト用の接続先を `REDMINE_SERVER` で指定すると止まる | 確かめを消すと落ちる |
+| 17・I4 | リンクの段のプレースホルダの作成で、一時ファイルに書いてから link(2) で結ぶ。本来の名前に空のファイルが現れない（結ぶ前に止めると本来の名前は無く、次の起動で置かれる）。既にある実体は上書きしない。同時に 2 つ走らせても、実体は `profiles: {}` の 1 つで、空にならない | 空のファイルを先に作る形に戻すと落ちる |
+| 18 | Dockerfile の本文に `ENV REDMINE_NO_KEYRING=1` がある。手動確認: 作り直した後に、`redmine config` の表示に加えて、テスト用の Redmine へ認証の要る読み取り（`redmine issues list` など）が通る | ENV を消すと落ちる |
+| 19 | リンクの段を、ホームに通常のファイルの `.redmine-cli.yaml` を置いた一時のルートで走らせると、ホームのファイルが `.redmine-cli.yaml.devbase-kept-*` の名前で中身のまま残り、グループのボリュームの実体には写されない。ログに名前を変えたことが出る | ホームのファイルを消す・グループのボリュームへ写すと落ちる |
 
 ## 設計の結果
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #566 | 実装する | — | `containers/base/Dockerfile`、`containers/base/entrypoint.sh`、`tests/containers/test_base_dockerfile_redmine.py`、`tests/containers/test_entrypoint_ai_settings.py`、`docs/user/container-operations.md`、`CHANGELOG.md` |
+| #566 | 実装する | — | `containers/base/Dockerfile`、`containers/base/redmine-wrapper`、`containers/base/entrypoint.sh`、`tests/containers/test_base_dockerfile_redmine.py`、`tests/containers/test_redmine_wrapper.py`、`tests/containers/test_entrypoint_ai_settings.py`、`docs/user/container-operations.md`、`CHANGELOG.md` |
 
 ## 人へ残す判断
 
 | 判断 | 当たるレッドライン | なぜ当たるか |
 | --- | --- | --- |
-| base に Redmine の CLI v2.20.3 を入れる | P1 | base に入れる道具を足し、その版を決めるため |
+| base に Redmine の CLI v2.20.3 を入れ、CPU ごとの sha256 を固定する | P1 | base に入れる道具を足し、その版を決めるため |
+| リンクの段が、ホームにある通常のファイルの `~/.redmine-cli.yaml` を `~/.redmine-cli.yaml.devbase-kept-<時刻>` へ名前を変えて残す（決定 7） | C3 | 利用者のデータの置き場所を変えるため。対象はホームの直下のこの 1 つのファイルだけで、中身は変えず、消さない |
 
-base に Redmine の CLI v2.20.3 を入れるかは P1 に当たるため、利用者が設計承認ゲートで決める。
+base に Redmine の CLI v2.20.3 を入れるかは P1 に当たるため、利用者が設計承認ゲートで決める。ホームの設定ファイルの名前を変える扱いは C3 に当たるため、同じ設計承認ゲートで利用者が決める。
 
 ## 未確認のまま残ること
 
 | 項目 | 内容 |
 | --- | --- |
-| arm64 の端末でのビルド | arm64 の tar.gz の sha256 が checksums と一致することは確かめた（要求の前提 2）。arm64 の端末で base が建ち `redmine --version` が通るかは、対話できるセッションで利用者が手動確認で確かめるまで分からない |
+| arm64 の端末でのビルド | amd64・arm64 の tar.gz の sha256 が checksums と一致することは確かめた（要求の前提 2）。arm64 の端末で base が建ち `redmine --version` が通るかは、対話できるセッションで利用者が手動確認で確かめるまで分からない |
 | `profiles: {}` の読まれ方 | CLI のソース（LIB1 の `LoadProfiles`）を読み、`profiles` のキーがあればプロファイル 0 件として読むと判断した。実際の CLI で `redmine auth login` の前後に `redmine auth list` がどう出るかは、手動確認（受け入れ条件 9）で分かる |
 | 展開後の大きさの増分 | 1 つの RUN で取得物を消すため `redmine` の 1 ファイル分に収まる見込みである。実際の増分は手動確認で base を建てて測るまで分からない |
+| 設定を書き換えるコマンドの一覧 | v2.20.3 で設定ファイルを書くのは `auth` の配下だと見込んでいる。ほかに書くコマンドがあるかは、実装のときにソースで洗い出すまで分からない |
 
 ## 外部の調査
 
@@ -240,7 +320,7 @@ base に Redmine の CLI v2.20.3 を入れるかは P1 に当たるため、利�
 
 | # | 候補 | バージョン | ライセンス | 最後のリリースの日付 | 終了のアナウンス | 要件を満たすか | 出典 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| LIB1 | aarondpn/redmine-cli のリリースの tar.gz | v2.20.3 | MIT | 2026-11-30 | 無し（アーカイブされていない） | 満たす。Linux の amd64・arm64 の tar.gz と checksums がある。amd64 の tar.gz の sha256 は checksums と一致し、最上位に `redmine`（34,881,696 バイト、所有者 `runner`）と `completions/` を持つ。設定ファイルは `~/.redmine-cli.yaml` に固定（`DefaultConfigPath`）、symlink は先を解いて rename で置き換え 0600 にする（`write.go`）、空のファイルは古い形式として読み書き戻す（`LoadProfiles`）、最後のプロファイルを消すとパスを `os.Remove` する（`DeleteProfile`）。`REDMINE_NO_UPDATE_CHECK` が `1` か `true` で更新の確認を飛ばす | `gh release view v2.20.3 -R aarondpn/redmine-cli`・`gh api repos/aarondpn/redmine-cli`・ https://github.com/aarondpn/redmine-cli/blob/v2.20.3/internal/config/config.go ・ https://github.com/aarondpn/redmine-cli/blob/v2.20.3/internal/config/write.go ・ https://github.com/aarondpn/redmine-cli/blob/v2.20.3/docs/src/content/docs/getting-started/configuration.mdx ・ https://github.com/aarondpn/redmine-cli/blob/v2.20.3/docs/src/content/docs/commands/other.mdx ・ `curl` で取得した tar.gz の `sha256sum` と `tar -tzvf`（2026-12-11） |
+| LIB1 | aarondpn/redmine-cli のリリースの tar.gz | v2.20.3 | MIT | 2026-11-30 | 無し（アーカイブされていない） | 満たす。Linux の amd64・arm64 の tar.gz と checksums がある。2 つの tar.gz の一覧を確かめた。sha256 は amd64（`fff2e601…5c22`）・arm64（`e026194c…d31c`）とも checksums と一致し、GitHub の API が返す配布物のダイジェストとも一致した。リリースは `immutable: false` である。tar.gz は最上位に `redmine`（amd64 で 34,881,696 バイト、所有者 `runner`）と `completions/` を持つ。設定ファイルは `~/.redmine-cli.yaml` に固定（`DefaultConfigPath`）、symlink は先を解いて rename で置き換え 0600 にする（`write.go`）、空のファイルは古い形式として読み書き戻す（`LoadProfiles`）、最後のプロファイルを消すとパスを `os.Remove` する（`DeleteProfile`）。資格情報はキーリングにも置け、`REDMINE_NO_KEYRING=1` でキーリングを使わない。接続先を別のオリジンへ上書きすると、警告の後に保存した資格情報を送る。`REDMINE_NO_UPDATE_CHECK` が `1` か `true` で更新の確認を飛ばす | `gh release view v2.20.3 -R aarondpn/redmine-cli`・`gh api repos/aarondpn/redmine-cli`・ https://api.github.com/repos/aarondpn/redmine-cli/releases/tags/v2.20.3 ・ https://github.com/aarondpn/redmine-cli/blob/v2.20.3/internal/config/config.go ・ https://github.com/aarondpn/redmine-cli/blob/v2.20.3/internal/config/write.go ・ https://github.com/aarondpn/redmine-cli/blob/v2.20.3/docs/src/content/docs/getting-started/configuration.mdx ・ https://github.com/aarondpn/redmine-cli/blob/v2.20.3/docs/src/content/docs/commands/other.mdx ・ `curl` で取得した 2 つの tar.gz の `sha256sum` と `tar -tzvf`（2026-12-11） |
 | LIB2 | 同じ配布元のインストールスクリプト | — | MIT | 2026-11-30 | 無し | 満たさない。`~/.local/bin` に置く形で、版の固定と検証を Dockerfile の側で縛れない | https://github.com/aarondpn/redmine-cli/blob/v2.20.3/docs/src/content/docs/getting-started/configuration.mdx の「Config file」（2026-12-11） |
 | LIB3 | `go install` で手元で建てる | v2.20.3 | MIT | 2026-11-30 | 無し | 満たさない。base に Go のツールチェーンが無い（`containers/base/Dockerfile` に Go を入れる命令が無い） | `containers/base/Dockerfile`（2026-12-11） |
 
@@ -250,4 +330,4 @@ base に Redmine の CLI v2.20.3 を入れるかは P1 に当たるため、利�
 | --- | --- | --- |
 | インストールスクリプトの中身（LIB2） | 試していない | 配布元の文書がスクリプトの置き先（`~/.local/bin`）を示すことだけを確かめた。スクリプトが検証を行うかは読んでいない。版の固定を Dockerfile の側で縛れないことで採否が決まるため、読まずに止めた |
 
-調べた量: 候補 4 件・取得の試み 18 回。
+調べた量: 候補 4 件・取得の試み 22 回。

@@ -21,10 +21,10 @@ AI の開発支援のプラグイン（NDF）は、Redmine の操作と API キ�
   （ `containers/*/Dockerfile` の `FROM` の行。snapshot だけは `ubuntu:26.04` から建てる）
 - 配布元のリリースから単体のバイナリを入れる道具には、OpenBao の CLI（`bao`）がある。版を `ARG BAO_VERSION` の 1 か所で固定し、
   amd64・arm64 の配布物を選び、同じリリースの checksums のファイルで sha256 を検証してから展開する。一致しなければビルドが止まる
-  （ `containers/base/Dockerfile:175-196` 。文言は `tests/containers/test_base_dockerfile_bao.py` が固定している）
+  （ `containers/base/Dockerfile:176-196` 。文言は `tests/containers/test_base_dockerfile_bao.py` が固定している）
 - コンテナの `/home/ubuntu` の直下はコンテナの層にあり、作り直すと消える。作り直しても残るのは、entrypoint が共通のボリューム
   （ `/persistent/ai` ）かグループのボリューム（ `/persistent/group` ）へ symlink で張る、名指しのエントリだけである
-  （ `containers/base/entrypoint.sh:194-212` 、[コンテナ操作ガイドの「ボリューム構造」](../../docs/user/container-operations.md#ボリューム構造)）。
+  （ `containers/base/entrypoint.sh:194-213` 、[コンテナ操作ガイドの「ボリューム構造」](../../docs/user/container-operations.md#ボリューム構造)）。
   グループのボリュームへ張るエントリは、entrypoint の一覧 `DEVBASE_GROUP_SETTINGS` に並べる（ `~/.claude`・`~/.gemini` など。認証情報のように企業テナントに紐づくもの）
 - 利用者向けの文書は「base は、すべての利用者が使う道具だけを持つ」と書き、一部の利用者だけが使う `terraform` は
   プロジェクトの Dockerfile かフックで入れるとしている（ `docs/user/container-operations.md:541-549` ）
@@ -44,7 +44,8 @@ AI の開発支援のプラグイン（NDF）は、Redmine の操作と API キ�
 
 ## 今の利用者への影響と互換
 
-- 今の利用者のコンテナに `redmine` が入るのは、base を建て直し、コンテナを作り直した後である。建て直さない利用者の使い方は変わらない
+- 今の利用者のコンテナに `redmine` が入るのは、base を建て直し、派生イメージ（php など）を使う場合はそれも建て直し、その後にコンテナを作り直したときである。派生イメージは、base を建て直しただけでは更新されない。建て直さない利用者の使い方は変わらない
+- 手で CLI を入れて `~/.redmine-cli.yaml` を持っていた利用者は、作り直す前に設定をグループのボリュームへ自分で写すか、作り直した後にログインし直す。作り直す前のホームは、新しいコンテナからは読めない。イメージがホームに置いた設定ファイルは、消さずに別の名前で残る（条件 19）
 - base の大きさが増える。v2.20.3 の `redmine` のファイルは、amd64 で 34,881,696 バイト、arm64 で 32,571,552 バイトである（配布物の tar.gz の一覧で確かめた。2026-12-11）
 
 ## なぜ困るか
@@ -70,6 +71,7 @@ AI の開発支援のプラグイン（NDF）は、Redmine の操作と API キ�
 - 上のことを固定するテスト（`bao` のテストと同じく、Dockerfile の文言を確かめる）
 - 設定ファイル `~/.redmine-cli.yaml` を、グループのボリュームへ symlink で張るエントリに足すこと（前提 4）
 - コンテナで、CLI が新しい版を知らせる表示を止めること（起票者の推定 S1）
+- ログアウトを同じグループのすべてのコンテナに効かせること、同時の設定の変更を失わないこと、保存した資格情報を別の接続先へ送らないこと、キーリングを使わないこと、ホームに既にある設定ファイルを失わないこと（条件 13〜19。2026-12-11 の設計のレビューで足した）
 - 利用者に見える変更として `CHANGELOG.md` の `[Unreleased]` への記入と、base に入っている道具の一覧（ `docs/user/container-operations.md` ）の更新。
   一覧には、`redmine` を「base は、すべての利用者が使う道具だけを持つ」の例外として入れる理由を書く（前提 3）
 
@@ -85,7 +87,8 @@ AI の開発支援のプラグイン（NDF）は、Redmine の操作と API キ�
 
 - 前提 1: 入れる版は v2.20.3（2026-11-30 公開）とする。配布物は `redmine-cli-linux-amd64.tar.gz`・`redmine-cli-linux-arm64.tar.gz`、
   checksums のファイルは `redmine-cli_2.20.3_checksums.txt` で、3 つとも v2.20.3 のリリースにあることを `gh release view` で確かめた（2026-12-11）
-- 前提 2: 配布物の tar.gz は、amd64・arm64 とも最上位の階層に実行ファイル `redmine` を持ち、ほかに `completions/` を持つ。2 つの tar.gz の一覧を `tar -tzvf` で確かめ、arm64 の tar.gz の sha256 が checksums のファイルの値と一致することも確かめた（2026-12-11。amd64 の sha256 は照らしていない）
+- 前提 2: 配布物の tar.gz は、amd64・arm64 とも最上位の階層に実行ファイル `redmine` を持ち、ほかに `completions/` を持つ。2 つの tar.gz の一覧を `tar -tzvf` で確かめ、arm64 の tar.gz の sha256 が checksums のファイルの値と一致することも確かめた（2026-12-11。このときは amd64 の sha256 を照らしていなかった）。
+  同じ日のレビューの後に 2 つの tar.gz を取り直し、amd64・arm64 とも sha256 が checksums のファイルの値と、GitHub の API が返す配布物のダイジェストの両方と一致することを確かめた（2026-12-11。 https://api.github.com/repos/aarondpn/redmine-cli/releases/tags/v2.20.3 ）
 - 前提 3: `redmine` は base に入れる。利用者向けの文書の「base は、すべての利用者が使う道具だけを持つ」の例外とする。
   理由は、NDF の工程が使う道具で、すべてのコンテナで版をそろえるためと、依存の無い単体のバイナリであるため
   （base に道具を足す操作は `.ndf/mvv.md` の P1。利用者が 2026-12-11 に決めた）
@@ -98,7 +101,8 @@ AI の開発支援のプラグイン（NDF）は、Redmine の操作と API キ�
 
 - [ ] 1. `containers/base/Dockerfile` から建てたイメージのコンテナで `redmine --version` が終了コード 0 で終わり、前提 1 の版を示す
 - [ ] 2. 派生イメージ（php）を建てたコンテナで `redmine --version` が終了コード 0 で終わり、条件 1 と同じ版を示す
-- [ ] 3. 版の数字は Dockerfile の 1 か所（`ARG`）だけに書かれ、配布物と checksums のファイルの名前・URL はその値を参照する
+- [ ] 3. 版の数字は Dockerfile の 1 か所（`ARG`）だけに書かれ、リリースの URL と checksums のファイルの名前はその値を参照する
+      （2026-12-11 のレビューで変更した。変更前は「配布物と checksums のファイルの名前・URL はその値を参照する」。配布物の tar.gz の名前 `redmine-cli-linux-<CPU>.tar.gz` には版が入らないため）
 - [ ] 4. amd64 と arm64 の端末のそれぞれで、その CPU 向けの配布物を取得する。どちらでもない CPU では、対応していないことを示してビルドが止まる
 - [ ] 5. 取得した tar.gz の sha256 を、同じリリースの checksums のファイルで確かめてから展開する。checksums のファイルに対象の行が無いとき、または値が一致しないとき、展開せずにビルドが止まる
 - [ ] 6. 建てたイメージには、実行ファイル `redmine` のほかに、取得した tar.gz と checksums のファイルが残らない
@@ -113,6 +117,17 @@ AI の開発支援のプラグイン（NDF）は、Redmine の操作と API キ�
       前提の確認: `env -u DEVBASE_ROOT uv run --locked pytest tests/containers/ -q` → 624 件が通り、14 件を飛ばし、3 件が落ちた（2026-12-11、main の 0518bca）。
       落ちた 3 件は `test_base_image_link_stage.py` で、この開発コンテナがホストの docker にファイルを bind mount できないことによる（DooD の制約）。CI では起きない
 
+次の条件 13〜19 は、2026-12-11 の設計のレビューで足した。
+
+- [ ] 13. 配布元が同じ版のリリースの配布物と checksums のファイルを差し替えても、承認のときに確かめた配布物でなければ、展開せずにビルドが止まる（Dockerfile に CPU ごとの sha256 を固定して照らす）
+- [ ] 14. `redmine auth logout` で最後のプロファイルを消すと、資格情報がグループのボリュームの設定ファイルから消える。同じグループの起動済みの別のコンテナでも、再起動した後でも、消したプロファイルは使えない。消した後にログインし直した設定は、再起動と作り直しの後も残る。
+      `docs/user/container-operations.md` に、ログアウトが同じグループのすべてのコンテナに効くことと、設定ファイルを手で消すと同じグループの全プロファイルが消えることが書かれている
+- [ ] 15. 同じグループの 2 つのコンテナで同時にプロファイルを変えても（ログイン・ログアウト・切り替え）、両方の変更が残る
+- [ ] 16. 保存した資格情報を、プロファイルと別の接続先へ送らない。接続先を上書きする使い方では、資格情報を明示しなければ `redmine` が止まる
+- [ ] 17. グループのボリュームに初めて設定ファイルを置くとき、空のファイルが見えない。起動が途中で止まっても、次の起動で正しい中身のファイルが置かれる
+- [ ] 18. コンテナではキーリングを使わず、資格情報は設定ファイルに保存される。作り直した後に、テスト用の Redmine へ認証の要る読み取りが通る
+- [ ] 19. ホームに既に通常のファイルの `~/.redmine-cli.yaml` があるとき、消さずに別の名前で残し、そのことを起動のログに出す。グループのボリュームへは自動で写さない
+
 ## 非機能の条件
 
 | 大項目 | 条件 |
@@ -125,7 +140,7 @@ AI の開発支援のプラグイン（NDF）は、Redmine の操作と API キ�
 | 対象 | 影響 |
 | --- | --- |
 | 公開インタフェース | 変わる。コンテナに `redmine` のコマンドが増える。今のコマンドと操作は変わらない |
-| データ | 増える。グループのボリュームに `~/.redmine-cli.yaml` の置き場所が加わる。既にあるボリュームのファイルの形は変えない |
+| データ | 増える。グループのボリュームに `~/.redmine-cli.yaml` の置き場所が加わる。既にあるボリュームのファイルの形は変えない。ホームに既にある `~/.redmine-cli.yaml` は、消さずに別の名前で残す（条件 19） |
 | 既存の振る舞い | base とすべての派生イメージの中身が増える。base を建て直す時間に、配布物の取得の分が加わる |
 
 ## 用語
@@ -153,10 +168,10 @@ E6 の後も E5 の設定ファイルはグループのボリュームに残る�
 
 | 項目 | 手段 |
 | --- | --- |
-| テスト | `env -u DEVBASE_ROOT uv run --locked pytest tests/ -q`（条件 3〜7・10 の Dockerfile の文言、条件 8 の entrypoint の一覧、条件 12） |
+| テスト | `env -u DEVBASE_ROOT uv run --locked pytest tests/ -q`（条件 3〜7・10・13・18 の Dockerfile の文言、条件 8・17・19 の entrypoint の振る舞い、条件 14〜16 の `redmine` の呼び出しスクリプトの振る舞い、条件 12） |
 | 静的解析・型検査 | `uvx ruff check --select=E9,F63,F7,F82 lib`・`python3 .github/scripts/proper_term_check.py` |
 | 手動確認（マージ前） | amd64 の端末で base と php を建て、それぞれのコンテナで `redmine --version` の版と、`/tmp` に配布物と checksums のファイルが無いことを見る（条件 1・2・6）。同じコンテナで `~/.redmine-cli.yaml` の symlink の先と `REDMINE_NO_UPDATE_CHECK` を見る（条件 8・10）。建てる前に `docker system df` で空きを見て、作業用のタグは記録を書いたら消す |
-| 手動確認（マージ前） | 作業用のプロジェクトと作業用のグループのボリュームで、`redmine auth login` の後にコンテナを作り直し、`redmine config` が同じプロファイルを示すことを見る（条件 9）。利用者のボリュームを付けないため `devbase up` は使わず、`docker run` で作業用のボリュームを付けて確かめる（P3） |
+| 手動確認（マージ前） | 作業用のプロジェクトと作業用のグループのボリュームで、`redmine auth login` の後にコンテナを作り直し、`redmine config` が同じプロファイルを示すことと、認証の要る読み取りが通ることを見る（条件 9・18）。同じボリュームを付けた 2 つのコンテナで、最後のプロファイルのログアウトと、同時のプロファイルの変更を確かめる（条件 14・15）。接続先の上書きで止まることを確かめる（条件 16）。利用者のボリュームを付けないため `devbase up` は使わず、`docker run` で作業用のボリュームを付けて確かめる（P3）。<br>接続先は、作業用に立てたテスト用の Redmine（公式のコンテナのイメージなど）とする。API キーは、そのテスト用の Redmine で作ったテスト専用のキーを使い、検証する人か AI が投入する。既存の社内の Redmine と、利用者の実際の API キーは使わない。実際の利用者の資格情報で確かめる必要が出たときは、AI は投入せず、利用者が自分で入力する（共通原則 C1） |
 | 手動確認（マージ前） | arm64 の端末（macOS の Docker Desktop など）で base を建て、`redmine --version` が通ることを見る（条件 1・4）。非対話のセッションではキーチェーンを開けずに建てられないため、対話できるセッションで利用者が行う |
 
 ## 前提とする取り決め
@@ -165,14 +180,14 @@ E6 の後も E5 の設定ファイルはグループのボリュームに残る�
 | --- | --- |
 | プロジェクト構造 | base に入れる道具は `containers/base/Dockerfile` に置く。`projects/*` はプラグインのリポジトリなので触らない（ `AGENTS.md` ） |
 | コーディング規約 | 配布元のリリースから入れる道具は `bao` と同じ形（版の `ARG`・CPU の選択・checksums の検証の後の展開）にそろえる |
-| テスト戦略 | Docker を起動しない Dockerfile と entrypoint の文言のテストで条件 3〜8・10 を固定し、実際のビルドは手動確認（マージ前）で見る（ `tests/containers/test_base_dockerfile_bao.py` と同じ分け方） |
+| テスト戦略 | Docker を起動しない Dockerfile と entrypoint の文言のテスト、`redmine` の呼び出しスクリプトのテストで条件 3〜8・10・13〜19 を固定し、実際のビルドは手動確認（マージ前）で見る（ `tests/containers/test_base_dockerfile_bao.py` と同じ分け方） |
 
 ## 境界
 
 | 区分 | 内容 |
 | --- | --- |
 | 常に行う | `tests/containers/` の範囲のテストと lint の実行 |
-| 確認してから行う | base に道具を足すことと、その版を決めること（ `.ndf/mvv.md` の P1。設計承認ゲートで人が見る） |
+| 確認してから行う | base に道具を足すことと、その版を決めること（ `.ndf/mvv.md` の P1。設計承認ゲートで人が見る）。<br>AI が `redmine` で Redmine に書き込むこと。作業先のリポジトリの `.ndf/project.json` の `issues.primary` に設定されていない Redmine へ書き込むときは、人の承認を得る（共通原則 C8）。この変更で CLI を base に入れる承認は、書き込みの承認を含まない。<br>ホームの既存の設定ファイルの名前を変えて残す扱い（条件 19。共通原則 C3。設計承認ゲートで人が見る） |
 | 行わない | 実際の利用者の環境での `devbase up`（P3）。Redmine の資格情報やサーバの URL をイメージ・リポジトリに書くこと |
 
 ## 起票者の推定
@@ -181,7 +196,7 @@ E6 の後も E5 の設定ファイルはグループのボリュームに残る�
 | --- | --- | --- | --- |
 | S1 | コンテナでは、CLI が新しい版を知らせる表示を、環境変数 `REDMINE_NO_UPDATE_CHECK` で止める | 要求を書いた AI が、利用者へ問わずに推奨として選んだ（2026-12-11）。版は Dockerfile で固定し、`redmine update` も使わないため、表示に従って上げる手段が無い。環境変数は CLI の文書（ https://github.com/aarondpn/redmine-cli/blob/main/docs/src/content/docs/getting-started/configuration.mdx ）にある | 受け入れ条件 10。設計承認ゲートで利用者が確かめる |
 | S2 | amd64・arm64 のどちらでもない CPU では、対応していないことを示してビルドを止める | Issue の本文は「amd64 と arm64 の両方で入る」とだけ書く。`bao` の入れ方（ `containers/base/Dockerfile:182-185` ）に合わせて推した | 受け入れ条件 4 |
-| S3 | 取得した tar.gz と checksums のファイルをイメージに残さない | Issue の本文に無い。`bao` の入れ方（ `containers/base/Dockerfile:194` ）に合わせて推した | 受け入れ条件 6 |
+| S3 | 取得した tar.gz と checksums のファイルをイメージに残さない | Issue の本文に無い。`bao` の入れ方（ `containers/base/Dockerfile:195` ）に合わせて推した | 受け入れ条件 6 |
 
 ## リクエスト（原文）
 
