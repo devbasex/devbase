@@ -325,18 +325,21 @@ graph TD
 - 選んだ案（利用者向けの文書）: 次の手順を書く
   - base（派生イメージを使うなら、それも）を建て直した後、作り直す前に、ホストで次を打つ。更新前のイメージで起動中のコンテナから設定を読み出し、新しいイメージの使い捨てのコンテナで、同じグループのボリュームへ取り込む。設定はパイプを通るだけで、ホストのファイルには書かない。使い捨てのコンテナは通信しないので `--network none` で起動する
     - 取り込み先のボリュームは、利用者が名前を打たずに、更新前のコンテナの `/persistent/group` のマウント元を `docker inspect` で取って使う。利用者が別のグループのボリューム名を打ち間違えると、そのグループのコンテナから旧グループの資格情報が読めるようになり、マウントポイントやデバイスの確かめでは見分けられないためである
-    - 取ったボリュームが、作り直したコンテナが使うグループのボリュームであることを、読み出す前に確かめる。`Type=volume` で名前があるだけでは、匿名ボリュームでも成り立つ。匿名ボリュームは作り直したコンテナで再利用されないので（[Docker の名前付きボリュームと匿名ボリューム](https://docs.docker.com/engine/storage/volumes/#named-and-anonymous-volumes)）、取り込みが成功と出ても、作り直した後に設定が残らない。devbase はグループのボリュームを `devbase_home_<グループ>` と名付け、同じグループ名を環境変数 `DEVBASE_ACCOUNT_GROUP` としてコンテナに渡す（`lib/devbase/volume/manager.py` の `get_group_volume`・`lib/devbase/volume/compose.py`）。そこで、更新前のコンテナの `DEVBASE_ACCOUNT_GROUP` を取り、マウント元の名前が `devbase_home_<その値>` と一致するときだけ進む。一致しない（匿名ボリューム・ほかの名前のボリューム・環境変数が無い）ときは、設定を読み出さずに止める。あわせて、利用者向けの文書に、作り直すときにプロジェクトの `DEVBASE_ACCOUNT_GROUP`（`projects/<name>/env`）を同じ値のまま変えないことを書く。値を変えて作り直すと、別のグループのボリュームが付く
+    - 取ったボリュームが、作り直したコンテナが使うグループのボリュームであることを、読み出す前に確かめる。`Type=volume` で名前があるだけでは、匿名ボリュームでも成り立つ。匿名ボリュームは作り直したコンテナで再利用されないので（[Docker の名前付きボリュームと匿名ボリューム](https://docs.docker.com/engine/storage/volumes/#named-and-anonymous-volumes)）、取り込みが成功と出ても、作り直した後に設定が残らない。devbase はグループのボリュームを `devbase_home_<グループ>` と名付け、同じグループ名を環境変数 `DEVBASE_ACCOUNT_GROUP` としてコンテナに渡す（`lib/devbase/volume/manager.py` の `get_group_volume`・`lib/devbase/volume/compose.py`）。そこで、更新前のコンテナの `DEVBASE_ACCOUNT_GROUP` を取り、マウント元の名前が `devbase_home_<その値>` と一致するときだけ進む。一致しない（匿名ボリューム・ほかの名前のボリューム・環境変数が無い）ときは、設定を読み出さずに止める
+    - 設定を読み出す前に、更新前のコンテナの `DEVBASE_ACCOUNT_GROUP` と、作り直す対象のプロジェクトの `projects/<name>/env` に今書かれている `DEVBASE_ACCOUNT_GROUP` の値を比べる。一致しなければ取り込みを止め、更新前のコンテナを残す。作り直したコンテナのグループは、作り直すときの `env` の宣言で決まる（`lib/devbase/env/groups.py` の `declare`）。更新前のコンテナの値は起動したときの宣言なので、起動した後に `env` を書き換えていると、更新前のコンテナの値とマウント元の名前の比較だけでは、作り直した後と違うグループのボリュームへ取り込んでも成功と出る。照合は devbase と同じく、`export ` の付いた行も数えて、最後に書いた行の値を使う。値を引用符で囲んで書いているなどで一致しないときも止まるので、取り込みが誤って成功と出ることはない。止まったときは、`env` の値を意図したグループに直してから打ち直す。取り込みが済んだ後、作り直すまでの間も `env` の値を変えない
     - 読み出し側は、`cat` が成功したときだけ、最後に区切りの改行と終わりの印の行を付ける。取り込み用のスクリプトは、印が無ければ何も公開せずに止まり、区切りの改行と印を除いて元のバイト列に戻す（手順 2）
     ```
     old=<更新前のコンテナ>
+    env_file=<作り直すプロジェクトの env ファイルのパス（projects/<name>/env）>
     vol=$(docker inspect --format '{{range .Mounts}}{{if and (eq .Destination "/persistent/group") (eq .Type "volume")}}{{.Name}}{{end}}{{end}}' "$old")
     group=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$old" | sed -n 's/^DEVBASE_ACCOUNT_GROUP=//p')
-    if [ -n "$group" ] && [ "$vol" = "devbase_home_$group" ]; then
+    declared=$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}DEVBASE_ACCOUNT_GROUP=//p' "$env_file" | tail -n 1)
+    if [ -n "$group" ] && [ "$vol" = "devbase_home_$group" ] && [ "$declared" = "$group" ]; then
       docker exec "$old" sh -c 'cat /home/ubuntu/.redmine-cli.yaml && printf "\n# devbase-redmine-import-end\n"' \
         | docker run --rm -i --network none --entrypoint /usr/local/bin/redmine-import-config \
             -v "$vol":/persistent/group <新しいイメージ> -
     else
-      echo "作り直したコンテナが使うグループのボリュームを特定できないため、取り込みを止めます" >&2
+      echo "作り直したコンテナが使うグループのボリュームを特定できないか、env の宣言と更新前のコンテナのグループが違うため、取り込みを止めます" >&2
     fi
     ```
   - 取り込めたことを確かめてから、コンテナを作り直す。取り込みに失敗しても更新前のコンテナは残っているので、原因を直して打ち直せる
