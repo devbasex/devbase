@@ -192,7 +192,11 @@ E6 の後も E5 の設定ファイルはグループのボリュームに残る�
 | 区分 | 内容 |
 | --- | --- |
 | 常に行う | `tests/containers/` の範囲のテストと lint の実行 |
-| 確認してから行う | base に道具を足すことと、その版を決めること（ `.ndf/mvv.md` の P1。設計承認ゲートで人が見る）。<br>AI が `redmine` で Redmine に書き込むこと。作業先のリポジトリの `.ndf/project.json` の `issues.primary` に設定されていない Redmine へ書き込むときは、人の承認を得る（共通原則 C8）。この変更で CLI を base に入れる承認は、書き込みの承認を含まない。<br>同じグループのコンテナは設定ファイルを共有するので、どのプロファイルを使うか（アクティブなプロファイル）と、プロファイルごとの既定の Redmine のプロジェクトも共有される。`redmine auth login` はログインしたプロファイルをアクティブにするため、別のコンテナでログインすると、ほかのコンテナの既定の接続先とプロジェクトも変わる（ https://github.com/aarondpn/redmine-cli/blob/v2.20.3/internal/cmd/auth/login.go#L444-L455 ）。そのため AI が Redmine に書き込むときは、この共有の既定に頼らない。`--profile` で使うプロファイルを、`--project` で書き込むプロジェクトを指定し、その接続先とプロジェクトが書き込みを承認された対象と一致することを確かめてから書く |
+| 確認してから行う | base に道具を足すことと、その版を決めること（ `.ndf/mvv.md` の P1。設計承認ゲートで人が見る）。<br>AI が `redmine` で Redmine に書き込むこと。作業先のリポジトリの `.ndf/project.json` の `issues.primary` に設定されていない Redmine へ書き込むときは、人の承認を得る（共通原則 C8）。この変更で CLI を base に入れる承認は、書き込みの承認を含まない。<br>同じグループのコンテナは設定ファイルを共有するので、どのプロファイルを使うか（アクティブなプロファイル）と、プロファイルごとの既定の Redmine のプロジェクトも共有される。`redmine auth login` はログインしたプロファイルをアクティブにするため、別のコンテナでログインすると、ほかのコンテナの既定の接続先とプロジェクトも変わる（ https://github.com/aarondpn/redmine-cli/blob/v2.20.3/internal/cmd/auth/login.go#L444-L455 ）。そのため AI が Redmine に書き込むときは、この共有の既定に頼らず、`--profile` で使うプロファイルを指定し、その接続先が書き込みを承認された対象と一致することを確かめる。
+書き込むプロジェクトの確かめ方は、チケットを作るときと既存のチケットに書くときで違う。
+チケットを作るときは、`redmine issues create` に `--project` で承認された対象のプロジェクトを指定する。
+既存のチケットを更新するときやコメントを書くときは、書き込む前にチケットの ID を指定してそのチケットを取得し、所属するプロジェクトが承認された対象と一致することを確かめてから書く。
+`redmine issues update` には `--project` を渡さない。このコマンドの `--project` はチケットを指定したプロジェクトへ移す指定で、書き込む先を確かめる指定ではないため（ https://github.com/aarondpn/redmine-cli/blob/v2.20.3/docs/src/content/docs/commands/issues.mdx の「update」） |
 | 行わない | 実際の利用者の環境での `devbase up`（P3）。Redmine の資格情報やサーバの URL をイメージ・リポジトリに書くこと |
 
 ## 起票者の推定
