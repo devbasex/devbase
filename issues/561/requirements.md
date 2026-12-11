@@ -26,17 +26,17 @@
 
 不具合。
 
-仕様「[作り直しても残るシェルの設定](../docs/specifications/shellrc-dir.md)」は、置き場所を「設定を足すツールの置き場」として約束し、
+仕様「[作り直しても残るシェルの設定](../../docs/specifications/shellrc-dir.md)」は、置き場所を「設定を足すツールの置き場」として約束し、
 使う例に NDF の中継を挙げている。利用者向け文書も、置き場所を alias と関数を置く場所として案内している。その約束が `claude` などの名前で守られていない。
 
 ## 今の姿
 
 - base イメージは、AI CLI の起動定義（AI CLI を確認を省くオプション付きで起動させる定義）`containers/base/ai-cli-aliases.sh` を `/etc/devbase/ai-cli-aliases.sh` に置き、
   `~/.bashrc` から読む。中身は 6 つの alias（`claude`・`claudb`・`gemini`・`codex`・`kiro`・`agy`）で、各 CLI に
-  確認プロンプトを省くオプションを付ける。`claudb` は Amazon Bedrock 経由で Claude Code を起動する devbase だけの名前、`agy` は Antigravity CLI である（[AI CLI alias の読み込み](../docs/specifications/ai-cli-alias-loading.md)、
-  [コンテナ操作ガイドの「AI CLI の起動定義」](../docs/user/container-operations.md#ai-cli-の起動定義)）
+  確認プロンプトを省くオプションを付ける。`claudb` は Amazon Bedrock 経由で Claude Code を起動する devbase だけの名前、`agy` は Antigravity CLI である（[AI CLI alias の読み込み](../../docs/specifications/ai-cli-alias-loading.md)、
+  [コンテナ操作ガイドの「AI CLI の起動定義」](../../docs/user/container-operations.md#ai-cli-の起動定義)）
 - `~/.bashrc` は起動定義の**後**に置き場所の `*.sh` を読む処理（読み込み器 `/etc/devbase/shellrc-dir.sh`）を読む。仕様は「同じ名前の **alias** は
-  置き場所の定義が勝つ」と定める（[shellrc-dir.md の「読むもの・読む順」](../docs/specifications/shellrc-dir.md#読むもの読む順)）。
+  置き場所の定義が勝つ」と定める（[shellrc-dir.md の「読むもの・読む順」](../../docs/specifications/shellrc-dir.md#読むもの読む順)）。
   関数については何も定めていない
 - 根本原因: bash はコマンドの名前を引くとき、alias を関数より先に展開する。読む順を後にしても、置き場所の**関数**は
   devbase の alias に勝てない。さらに、alias がある名前で POSIX の形の関数定義（`claude() { ... }`）を書くと、
@@ -155,7 +155,7 @@ claude is aliased to `claude --dangerously-skip-permissions'
 | データ | 無い。利用者の設定ファイルを書き換えない |
 | 既存の振る舞い | 置き場所に置いたものごとに、下の表のとおり変わる |
 
-下の表の「決定 N」は、設計書（[issue-561-design.md](./issue-561-design.md)）の「決定の記録」の番号である。設計承認ゲートで承認されるまでは案である。
+下の表の「決定 N」は、設計書（[issue-561-design.md](design.md)）の「決定の記録」の番号である。設計承認ゲートで承認されるまでは案である。
 
 | 置き場所に置いたもの | 名前 | 変えた後の振る舞い |
 | --- | --- | --- |

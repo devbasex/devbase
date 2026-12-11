@@ -4,8 +4,8 @@
 
 ## 関連リンク
 
-- 要求仕様: [issue-561-requirements.md](./issue-561-requirements.md)
-- 設計書: [issue-561-design.md](./issue-561-design.md)、詳細設計書: [issue-561-design-detail.md](./issue-561-design-detail.md)
+- 要求仕様: [issue-561-requirements.md](requirements.md)
+- 設計書: [issue-561-design.md](design.md)、詳細設計書: [issue-561-design-detail.md](design-detail.md)
 - モード: `standard`（conductor の判定。base イメージに入るファイルと利用者の既定の振る舞いを変える）
 
 ## 修正対象

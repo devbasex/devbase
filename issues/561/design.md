@@ -4,7 +4,7 @@
 
 ## 今の姿
 
-何が起きたか・目的・受け入れ条件は要求仕様書（[issue-561-requirements.md](./issue-561-requirements.md)。要求の正）にある。この文書は「どう解くか」と「なぜその解き方か」だけを書く。
+何が起きたか・目的・受け入れ条件は要求仕様書（[issue-561-requirements.md](requirements.md)。要求の正）にある。この文書は「どう解くか」と「なぜその解き方か」だけを書く。
 
 ```mermaid
 flowchart LR
@@ -15,7 +15,7 @@ flowchart LR
 ```
 
 - 起動定義は 6 つの alias で、`~/.bashrc` が置き場所の読み込み器より先に読む。読む順は
-  [shellrc-dir.md](../docs/specifications/shellrc-dir.md) が外部に公開した仕様として定め、「同じ名前の alias は置き場所の定義が勝つ」と書く
+  [shellrc-dir.md](../../docs/specifications/shellrc-dir.md) が外部に公開した仕様として定め、「同じ名前の alias は置き場所の定義が勝つ」と書く
 - bash は単純コマンドの先頭の語を alias として先に置き換え、関数の検索はその後に行う（STD1・STD2）。読む順を後にしても、
   置き場所の**関数**は起動定義の alias に勝てない。alias のある名前で `claude() { ... }` と書くと、定義の行の `claude` が置き換わって構文の誤りになる
 - `claude` の確認プロンプトは、Claude Code の利用者の設定 `~/.claude/settings.json` の `permissions.defaultMode: "bypassPermissions"` でも省ける（PRD1）。
@@ -149,7 +149,7 @@ flowchart LR
 
 `test_ai_cli_aliases.py` の「定義に `$@` を含まない」の契約は alias のためのもので、関数では `"$@"` が引数を渡す役を持つため外す。代わりに 6 の「引数を後ろへ順に渡す」が同じ約束を縛る。
 
-詳細設計は別ファイル [issue-561-design-detail.md](./issue-561-design-detail.md) にある（新設する関数 5・シグネチャを変える関数 0。決定 6 の調べる処理は関数にせず、ファイルの最上位に書く）。
+詳細設計は別ファイル [issue-561-design-detail.md](design-detail.md) にある（新設する関数 5・シグネチャを変える関数 0。決定 6 の調べる処理は関数にせず、ファイルの最上位に書く）。
 
 ## 設計の結果
 
