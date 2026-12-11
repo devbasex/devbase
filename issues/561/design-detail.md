@@ -1,5 +1,7 @@
 # AI CLI の起動定義: 利用者やツールが置いた同じ名前の定義が効くようにする — 詳細設計（#561）
 
+> この文書は設計時点の記録である。`claude` の起動定義は、PR #565（ https://github.com/devbasex/devbase/pull/565 ）で廃止した。現在の振る舞いは確定仕様 [ai-cli-alias-loading.md](../../docs/specifications/ai-cli-alias-loading.md) にある。
+
 元の設計書: [issue-561-design.md](design.md)
 
 この文書の語: 起動定義は、対話シェルで AI CLI を確認を省くオプション付きで起動させる base イメージの定義（`/etc/devbase/ai-cli-aliases.sh`）である。置き場所は、作り直しても残るシェルの設定を置くディレクトリ `~/.shellrc.d/` で、対話の bash が起動定義の後に読む。`claude` を定義しない理由は設計書の決定 2 にある。

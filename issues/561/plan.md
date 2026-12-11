@@ -1,5 +1,7 @@
 # AI CLI の起動定義: 利用者やツールが置いた同じ名前の定義が効くようにするの実装計画（#561）
 
+> この文書は設計時点の記録である。`claude` の起動定義は、PR #565（ https://github.com/devbasex/devbase/pull/565 ）で廃止した。現在の振る舞いは確定仕様 [ai-cli-alias-loading.md](../../docs/specifications/ai-cli-alias-loading.md) にある。
+
 受け入れ条件のハッシュ値: #561=991e0a232829
 
 ## 関連リンク
