@@ -4,7 +4,7 @@
 
 ## 何が起きたか
 
-チケットを Redmine で管理するリポジトリ（proj-a）では、人と AI がコンテナの中でチケットを読み書きする必要が出てきた。
+チケットを Redmine で管理するリポジトリ（以下 `proj-a`。実際の名前ではなく、この文書での仮の名前）では、人と AI がコンテナの中でチケットを読み書きする必要が出てきた。
 AI の開発支援のプラグイン（NDF）は、Redmine の操作と API キーの扱いを自前で持たず、保守されている CLI に任せる方針を決めた
 （Redmine の操作を CLI に任せる課題 https://github.com/devbasex/ai-plugins/issues/5574 、秘密の扱いを CLI に任せる課題 https://github.com/devbasex/ai-plugins/issues/5591 ）。
 選ばれた CLI は aarondpn/redmine-cli（ https://github.com/aarondpn/redmine-cli 。Go 製・MIT。コマンド名は `redmine`）だった。
@@ -242,6 +242,8 @@ E5 で設定ファイルをグループのボリュームに置いた場合は�
 | S3 | 取得した tar.gz と checksums のファイルをイメージに残さない | Issue の本文に無い。`bao` の入れ方（ `containers/base/Dockerfile:195` ）に合わせて推した | 受け入れ条件 6 |
 
 ## リクエスト（原文）
+
+引用中のリポジトリ名は、実際の名前から仮の名前 `proj-a` に置き換えている。
 
 > ## 何をしたいか
 >
