@@ -1,6 +1,6 @@
 # base イメージ: Redmine の CLI を固定した版で入れ、ログインの設定を作り直しても残すの実装計画（#566）
 
-受け入れ条件のハッシュ値: #566=9d9fc830ab8d
+受け入れ条件のハッシュ値: #566=2555e1ca9a5a
 
 ## 関連リンク
 
@@ -21,8 +21,8 @@
 | `containers/base/entrypoint.sh` の `devbase_apply_ai_settings` | `.redmine-cli.yaml` について、ホームのものを残すときは張らずに次へ進む |
 | `tests/containers/test_base_dockerfile_redmine.py`（新設） | 設計書の「テスト設計」の 3〜7・10・13 を Dockerfile の文言で縛る |
 | `tests/containers/test_entrypoint_ai_settings.py` | グループのエントリの並びに `.redmine-cli.yaml` を足し、「テスト設計」の 8・9 の振る舞いのテストを足す |
-| `docs/user/container-operations.md` | グループの表の行、ホームのものを残す扱い、スナップショットに API キーが入ること、base の Redmine の CLI の説明を書く |
-| `CHANGELOG.md` | `[Unreleased]` の `### Added` に 1 項目を書く |
+| `docs/user/container-operations.md` | グループの表の行、ホームのものを残す扱い、設定ファイルに保存した秘密（API キー・パスワード・カスタム HTTP ヘッダーの値・MCP サーバの認証トークン）がスナップショットに入ること、作り直しで失われる設定と保存先の確かめ方、base の Redmine の CLI の説明を書く |
+| `CHANGELOG.md` | `[Unreleased]` の `### Added` に 1 項目を書く。作り直しで失われる設定と保存先の確かめ方も、この項目に含める |
 
 ## タスク分解
 
@@ -47,12 +47,12 @@
 - **対象ファイル:** `containers/base/entrypoint.sh`（一覧の 3 つ、`devbase_home_entry_is_kept`・`devbase_ensure_entry`・`devbase_apply_ai_settings`）、`tests/containers/test_entrypoint_ai_settings.py`
 - **変更内容:** 設計書の「どこを変えるか」の entrypoint の 4 行と、テストの行のとおり。今のテスト `test_existing_real_directory_in_home_is_replaced`（`.gemini`）と T1 のテストは変えない
 - **満たす受け入れ条件:** 566:8・566:9
-- **進め方:** 先にテストを書く。グループのエントリの並びに `.redmine-cli.yaml` を足すテスト、リンクの先と中身 `profiles: {}`、共通のボリュームに実体が無いこと、ホームの通常のファイルとディレクトリが残りログに 1 行出ること、ホームの symlink は張り直すこと、2 回走らせても実体の中身が残ること。落ちることを確かめてから entrypoint を直して通す。条件 9 のテスト用の Redmine での手動確認は、要求の「検証手段」のとおり人の承認を得てから行うので、担当は行わない。`devbase up` も打たない（AGENTS.md の落とし穴）
+- **進め方:** 先にテストを書く。グループのエントリの並びに `.redmine-cli.yaml` を足すテスト、リンクの先と中身 `profiles: {}`、共通のボリュームに実体が無いこと、ホームの通常のファイルとディレクトリが残りログに 1 行出ること、ホームの symlink は張り直すこと、2 回走らせても実体の中身が残ること。条件 9 の引き継ぎの対象は、設定ファイルの実際の保存先がグループのボリュームにある構成だけである。ホームに残した設定をグループのボリュームへ取り込む処理は作らない。落ちることを確かめてから entrypoint を直して通す。条件 9 のテスト用の Redmine での手動確認は、要求の「検証手段」のとおり人の承認を得てから行うので、担当は行わない。`devbase up` も打たない（AGENTS.md の落とし穴）
 
 ### Task 4: 利用者向けの文書と CHANGELOG を書く
 
 - **対象ファイル:** `docs/user/container-operations.md`、`CHANGELOG.md`
-- **変更内容:** 設計書の「どこを変えるか」の 2 行のとおり。反映の手順は「base を建て直します。php などの派生イメージを使っている場合は、そのイメージも建て直します。その後、コンテナを作り直します」と書く（base だけを建て直しても、派生イメージのコンテナには `redmine` が入らないため）
+- **変更内容:** 設計書の「どこを変えるか」の 2 行のとおり。反映の手順より前に、`readlink -f ~/.redmine-cli.yaml` で設定の保存先を確かめる案内と、引き継がれない設定があることを書く。設定を控える手順は書かない（要求の対象範囲の「含まない」）。反映の手順は「base を建て直します。php などの派生イメージを使っている場合は、そのイメージも建て直します。その後、コンテナを作り直します」と書く（base だけを建て直しても、派生イメージのコンテナには `redmine` が入らないため）
 - **満たす受け入れ条件:** 566:11
 - **進め方:** 文書だけの変更なのでテストを書かない。文書のレビューと `python3 .github/scripts/proper_term_check.py` で確かめる
 
