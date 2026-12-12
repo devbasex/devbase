@@ -217,6 +217,29 @@ Dockerfile と entrypoint の振る舞いは、Docker を起動しないテス�
 | 12 | `env -u DEVBASE_ROOT uv run --locked pytest tests/ -q` が通る | 既存のテストを壊すと落ちる |
 | 13・I2 | Dockerfile の本文の `redmine` を入れる RUN の中に、`REDMINE_CLI_SHA256_AMD64=fff2e601…5c22` と `REDMINE_CLI_SHA256_ARM64=e026194c…d31c` の代入が 1 つずつあり、値がほかに出ない。CPU の分岐で固定した値を選び、固定した値による `sha256sum -c` が `tar -xzf` より前にある | 固定した値の照合を消す・展開の後へ動かすと落ちる |
 
+## どこを変えるか
+
+詳細設計は、別ファイルにせずこのセクションに畳んだ（新設する関数は entrypoint の `devbase_home_entry_is_kept` の 1 つ、シグネチャを変える関数は 0）。
+
+| ファイル | 変える中身 | 決定 |
+| --- | --- | --- |
+| `containers/base/Dockerfile` | `bao` を入れる RUN の直後に、コメントと `ENV REDMINE_NO_UPDATE_CHECK=1` を置き、続けて `redmine` を入れる RUN を 1 つ足す。RUN は `set -eux` で始め、先頭でシェルの変数 `REDMINE_CLI_VERSION=2.20.3`・`REDMINE_CLI_SHA256_AMD64=…`・`REDMINE_CLI_SHA256_ARM64=…` に代入する（`ARG` にしない）。`dpkg --print-architecture` の `case` で `redmine_arch` と固定した sha256 の `redmine_sha` を選び、ほかの値では `Unsupported architecture for redmine-cli: <値>` を出して `exit 1` する。`/tmp` で、配布物 `redmine-cli-linux-${redmine_arch}.tar.gz` と checksums `redmine-cli_${REDMINE_CLI_VERSION}_checksums.txt` を `curl -fsSL` で取る。`redmine_sum="$(grep " ${redmine_tar}\$" redmine-checksums.txt)"` を独立した命令で取り、`echo "${redmine_sum}" \| sha256sum -c -`、続けて `echo "${redmine_sha}  ${redmine_tar}" \| sha256sum -c -` で確かめる。その後に `tar -xzf "${redmine_tar}" --no-same-owner -C /usr/local/bin redmine` で本体だけを置き、取得物を `rm -f` で消し、`redmine --version` で終える | 決定 1・決定 3 |
+| `containers/base/entrypoint.sh` | 一覧を 3 つ直す。`DEVBASE_GROUP_SETTINGS` と `DEVBASE_FILE_ENTRIES` の末尾に `.redmine-cli.yaml` を足す。一覧 `DEVBASE_REDMINE_CONFIG_ENTRIES=(".redmine-cli.yaml")` を `DEVBASE_JSON_FILE_ENTRIES` の直後に新設し、プレースホルダの中身とホームのものを残す扱いの 2 つが、この一覧に載ったエントリに当たるとコメントに書く | 決定 2 |
+| `containers/base/entrypoint.sh` の `devbase_home_entry_is_kept`（新設） | 入力: ホームのルート `<home_root>` とエントリの名前 `<entry>`。返り: `<home_root>/<entry>` が「`[ -e ]` が真で `[ -L ]` が偽」のとき、起動のログ（標準出力）に `  ~/<entry> は既にホームにあるため（種類: <種類>）、グループのボリュームへ張らずに残す` の 1 行を出して 0 を返す。種類は `[ -d ]` ならディレクトリ、`[ -f ]` ならファイル、どちらでもなければ「ファイル・ディレクトリ以外」とする。無いとき・symlink のとき（リンク先の有無によらない）は何も出さずに 1 を返す。異常系: 行うのはパスの種類の判定と 1 行の出力だけで、ホームのものを読まず、消さず、写さない。親のディレクトリが読めず判定が偽になったときは「無い」と同じく 1 を返し、その後の失敗の扱いは今の `devbase_link_setting` に任せる | 決定 2 |
+| `containers/base/entrypoint.sh` の `devbase_ensure_entry`（責務を変える） | 変える前: 作れたプロセスだけが、`DEVBASE_JSON_FILE_ENTRIES` に載ったファイルに `{}` を書き、ほかのファイルは空のまま置く。変えた後: 同じ条件の分岐に、`DEVBASE_REDMINE_CONFIG_ENTRIES` に載ったファイルへ `printf 'profiles: {}\n'` で書く分岐を並べる。判定は `devbase_entry_name_in "$path" "${DEVBASE_REDMINE_CONFIG_ENTRIES[@]}"` を直に呼ぶ。既にある実体と、ほかのプロセスが作った実体には今のとおり触らない。失敗の扱い（終了コード 2 のときだけ偽を返す）は変えない | 決定 2 |
+| `containers/base/entrypoint.sh` の `devbase_apply_ai_settings`（責務を変える） | 変える前: `DEVBASE_GROUP_SETTINGS` のすべてのエントリを `devbase_link_setting` に渡す。変えた後: グループのループで、`DEVBASE_REDMINE_CONFIG_ENTRIES` に載ったエントリについて `devbase_home_entry_is_kept "$home_root" "$entry"` が 0 を返したら、`devbase_link_setting` を呼ばずに次のエントリへ進む。ほかのエントリの扱い（ホームの通常のファイルやディレクトリを `rm -rf` してから張る）は変えない | 決定 2 |
+| `tests/containers/test_base_dockerfile_redmine.py`（新設） | 「テスト設計」の 3〜7・10・13 を縛る。Dockerfile は `tests/containers/dockerfile_parse.py` の `parse`・`run_blocks` で読み、`REDMINE_CLI_VERSION=` を含む RUN を対象にする。命令の順序（checksums の照合 → 固定した値の照合 → `tar -xzf`）は文言の位置で比べる | 決定 1・決定 3 |
+| `tests/containers/test_entrypoint_ai_settings.py` | グループのエントリを並べるテストに `.redmine-cli.yaml` を足す。「テスト設計」の 8・9 の振る舞い（リンクの先と中身 `profiles: {}`、共通のボリュームに実体が無いこと、ホームの通常のファイル・ディレクトリが残りログに 1 行出ること、ホームの symlink は張り直すこと、2 回走らせても実体の中身が残ること）のテストを足す。今のテスト `test_existing_real_directory_in_home_is_replaced` は `.gemini` のままにし、ほかのエントリは消して張る振る舞いを縛り続ける | 決定 2 |
+| `docs/user/container-operations.md` | 「AI 設定の永続化」のグループの表に `.redmine-cli.yaml` の行を足し、ホームに symlink でない同じ名前のものがあれば張らずに残すこと、残したものはコンテナを作り直すと引き継がれないことを書く。同じ行の近くに、設定ファイルに保存した API キーがグループのボリュームのスナップショットのアーカイブに入り、ホストでそのアーカイブを読める人はキーを取り出せることを書く。「コンテナイメージ階層」の base の行に Redmine の CLI を足し、「Bash の静的検査（base 以降）」に並べて「Redmine の CLI（base 以降）」の小見出しを置き、base に入れる理由（NDF の工程が使い、版をそろえる・依存の無い単体のバイナリ）・固定した版・更新の案内を止めていること・反映に base の建て直しが要ることを書く | 決定 1・決定 2・決定 3 |
+| `CHANGELOG.md` | `[Unreleased]` の `### Added` に、base に Redmine の CLI v2.20.3 を入れ、ログインの設定をグループのボリュームに残すことを 1 項目で書く。base の建て直しが要ることと、ホームに同じ名前のファイルがあるコンテナではそれを残すことを添える | 決定 1・決定 2 |
+
+設計書の決定に無い扱いをここで決めた理由:
+
+- ホームのものを残す判定を、関数 `devbase_home_entry_is_kept` に分けた。`devbase_apply_ai_settings` のループの中に書くと、種類を選ぶ分岐とログの組み立てでループの本体が読みにくくなり、テストから直に呼べなくなるためである。`devbase_link_setting` の中に入れないのは、ほかのすべてのエントリと `DEVBASE_SHARED_CLAUDE_SETTINGS` の張り替えが通る関数に、1 つのエントリだけの例外を持ち込まないためである
+- ホームのものを残すエントリの判定に、プレースホルダの中身と同じ一覧 `DEVBASE_REDMINE_CONFIG_ENTRIES` を使う。2 つの扱いはどちらも Redmine の CLI の設定ファイルという同じ事実から来ており、要素が 1 つの一覧を 2 つ持つと、片方だけ直される
+- 判定の関数 `devbase_is_json_file_entry` に並ぶ判定の関数を新設せず、`devbase_entry_name_in` を直に呼ぶ。呼ぶ所が 2 か所で、新設する関数を増やしても読みやすさが変わらないためである
+- 残したことを示す行は、リンクの段のほかの経過の行（`  ✓ …`・`  Creating symlink: …`）と同じく標準出力へ出す。起動は続き、利用者が対処しなくても壊れないため、`WARNING:` の行（標準エラー）にはしない
+
 ## 設計の結果
 
 | 課題 | 扱い | 統合先 | 触るファイル |
