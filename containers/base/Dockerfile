@@ -195,6 +195,33 @@ RUN set -eux; \
     rm -f "${bao_tar}" bao-checksums.txt; \
     bao version
 
+# Redmine の CLI (redmine)。NDF の工程と人がコンテナの中でチケットを読み書きする (#566)。
+# 版と CPU ごとの sha256 は ARG にしない。ARG はビルドの引数で検証の基準値ごと変えられる。
+# 配布元のリリースは後から差し替えられるので、同じリリースの checksums に加えて、承認のときに
+# 確かめた sha256 とも照らしてから展開する。版を上げるときは版と 2 つの sha256 を一緒に直す。
+# 版はここで固定し、コンテナの中では上げられないので、新しい版を知らせる表示は止める。
+ENV REDMINE_NO_UPDATE_CHECK=1
+RUN set -eux; \
+    REDMINE_CLI_VERSION=2.20.3; \
+    REDMINE_CLI_SHA256_AMD64=fff2e601ab37953ce0a3e195b188c157bd83b39e28d80fbd79dd8df6d9ed5c22; \
+    REDMINE_CLI_SHA256_ARM64=e026194ca43c506304d8731085461278897460e74c0ae9a0dfcac02ab155d31c; \
+    case "$(dpkg --print-architecture)" in \
+    amd64) redmine_arch="amd64"; redmine_sha="${REDMINE_CLI_SHA256_AMD64}" ;; \
+    arm64) redmine_arch="arm64"; redmine_sha="${REDMINE_CLI_SHA256_ARM64}" ;; \
+    *) echo "Unsupported architecture for redmine-cli: $(dpkg --print-architecture)"; exit 1 ;; \
+    esac; \
+    redmine_tar="redmine-cli-linux-${redmine_arch}.tar.gz"; \
+    redmine_base="https://github.com/aarondpn/redmine-cli/releases/download/v${REDMINE_CLI_VERSION}"; \
+    cd /tmp; \
+    curl -fsSL "${redmine_base}/${redmine_tar}" -o "${redmine_tar}"; \
+    curl -fsSL "${redmine_base}/redmine-cli_${REDMINE_CLI_VERSION}_checksums.txt" -o redmine-checksums.txt; \
+    redmine_sum="$(grep " ${redmine_tar}\$" redmine-checksums.txt)"; \
+    echo "${redmine_sum}" | sha256sum -c -; \
+    echo "${redmine_sha}  ${redmine_tar}" | sha256sum -c -; \
+    tar -xzf "${redmine_tar}" --no-same-owner -C /usr/local/bin redmine; \
+    rm -f "${redmine_tar}" redmine-checksums.txt; \
+    redmine --version
+
 # 確認。shellcheck は CI (.github/workflows/ci.yml の SHELLCHECK_VERSION) と同じ版であることも止める (#247)。
 # 一致は tests/containers/test_base_dockerfile_shellcheck.py が固定する
 RUN gh --version && node --version && npm --version && aws --version && gcloud --version && session-manager-plugin --version && shellcheck --version | grep -Fx "version: 0.11.0"
