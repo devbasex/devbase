@@ -1,6 +1,6 @@
 # base イメージ: Redmine の CLI を固定した版で入れ、ログインの設定を作り直しても残すの実装計画（#566）
 
-受け入れ条件のハッシュ値: #566=2555e1ca9a5a
+受け入れ条件のハッシュ値: #566=070ba68cf546
 
 ## 関連リンク
 
@@ -16,7 +16,7 @@
 | --- | --- |
 | `containers/base/Dockerfile` | `bao` を入れる RUN の直後に `ENV REDMINE_NO_UPDATE_CHECK=1` と、`redmine` を入れる RUN を 1 つ足す。版と CPU ごとの sha256 は RUN の中の変数に固定し、checksums と固定した値の両方で確かめてから本体だけを展開する |
 | `containers/base/entrypoint.sh` | `DEVBASE_GROUP_SETTINGS`・`DEVBASE_FILE_ENTRIES` に `.redmine-cli.yaml` を足し、一覧 `DEVBASE_REDMINE_CONFIG_ENTRIES` を新設する |
-| `containers/base/entrypoint.sh` の `devbase_home_entry_is_kept`（新設） | ホームに symlink でない同じ名前のものがあれば、起動のログに 1 行出して 0 を返す |
+| `containers/base/entrypoint.sh` の `devbase_home_entry_is_kept`（新設） | ホームに同じ名前のものがあり、それが devbase の張るリンク（グループのボリュームの実体を直接指す symlink）でなければ、起動のログに 1 行出して 0 を返す |
 | `containers/base/entrypoint.sh` の `devbase_ensure_entry` | 新しく作った `.redmine-cli.yaml` の実体に `profiles: {}` を書く |
 | `containers/base/entrypoint.sh` の `devbase_apply_ai_settings` | `.redmine-cli.yaml` について、ホームのものを残すときは張らずに次へ進む |
 | `tests/containers/test_base_dockerfile_redmine.py`（新設） | 設計書の「テスト設計」の 3〜7・10・13 を Dockerfile の文言で縛る |
@@ -47,7 +47,7 @@
 - **対象ファイル:** `containers/base/entrypoint.sh`（一覧の 3 つ、`devbase_home_entry_is_kept`・`devbase_ensure_entry`・`devbase_apply_ai_settings`）、`tests/containers/test_entrypoint_ai_settings.py`
 - **変更内容:** 設計書の「どこを変えるか」の entrypoint の 4 行と、テストの行のとおり。今のテスト `test_existing_real_directory_in_home_is_replaced`（`.gemini`）と T1 のテストは変えない
 - **満たす受け入れ条件:** 566:8・566:9
-- **進め方:** 先にテストを書く。グループのエントリの並びに `.redmine-cli.yaml` を足すテスト、リンクの先と中身 `profiles: {}`、共通のボリュームに実体が無いこと、ホームの通常のファイルとディレクトリが残りログに 1 行出ること、ホームの symlink は張り直すこと、2 回走らせても実体の中身が残ること。条件 9 の引き継ぎの対象は、設定ファイルの実際の保存先がグループのボリュームにある構成だけである。ホームに残した設定をグループのボリュームへ取り込む処理は作らない。落ちることを確かめてから entrypoint を直して通す。条件 9 のテスト用の Redmine での手動確認は、要求の「検証手段」のとおり人の承認を得てから行うので、担当は行わない。`devbase up` も打たない（AGENTS.md の落とし穴）
+- **進め方:** 先にテストを書く。グループのエントリの並びに `.redmine-cli.yaml` を足すテスト、リンクの先と中身 `profiles: {}`、共通のボリュームに実体が無いこと、ホームの通常のファイル・ディレクトリ・利用者が置いた別の場所を指すリンクが残りログに 1 行出ること、残ったリンクを消して走らせるとグループのボリュームへ張ること、devbase が張ったリンクはそのまま使い、残したことを示す行を出さないこと、2 回走らせても実体の中身が残ること。条件 9 の引き継ぎの対象は、設定ファイルの実際の保存先がグループのボリュームにある構成だけである。ホームに残した設定をグループのボリュームへ取り込む処理は作らない。落ちることを確かめてから entrypoint を直して通す。条件 9 のテスト用の Redmine での手動確認は、要求の「検証手段」のとおり人の承認を得てから行うので、担当は行わない。`devbase up` も打たない（AGENTS.md の落とし穴）
 
 ### Task 4: 利用者向けの文書と CHANGELOG を書く
 
