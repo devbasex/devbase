@@ -73,7 +73,8 @@ AI の開発支援のプラグイン（NDF）は、Redmine の操作と API キ�
 - コンテナで、CLI が新しい版を知らせる表示を止めること（起票者の推定 S1）
 - 承認のときに確かめた CPU ごとの sha256 を Dockerfile に固定して照らすこと（条件 13）
 - 利用者に見える変更として `CHANGELOG.md` の `[Unreleased]` への記入と、base に入っている道具の一覧（ `docs/user/container-operations.md` ）の更新。
-  一覧には、`redmine` を「base は、すべての利用者が使う道具だけを持つ」の例外として入れる理由を書く（前提 3）
+  一覧には、`redmine` を「base は、すべての利用者が使う道具だけを持つ」の例外として入れる理由を書く（前提 3）。
+  同じ文書に、設定ファイルに保存した API キーがグループのボリュームのスナップショットに入ることと、そのアーカイブを読める人の範囲を書く（条件 11）
 
 含まない:
 
@@ -128,7 +129,9 @@ AI の開発支援のプラグイン（NDF）は、Redmine の操作と API キ�
       資格情報を設定ファイルに保存したログインが対象で、キーリングに保存した資格情報は永続化の対象に含めない。キーリングを選んだプロファイルでは、設定ファイルにはキーリングの中の場所を示す ID だけが残り、資格情報そのものはボリュームの外にあるため）
       （2026-12-11 の設計のレビューで変更した。変更前は「作り直した後の `redmine config` が、作り直す前と同じプロファイルとサーバを示す」。設定の表示はサーバへの認証を伴わず、認証に使える資格情報が残っていない状態を見落とすため）
 - [ ] 10. base から作ったコンテナで、環境変数 `REDMINE_NO_UPDATE_CHECK` が設定されていて、`redmine` が新しい版を知らせる表示を出さない
-- [ ] 11. `docs/user/container-operations.md` の base に入っている道具の説明に、`redmine` を base に入れる理由（前提 3）が書かれている
+- [ ] 11. `docs/user/container-operations.md` の base に入っている道具の説明に、`redmine` を base に入れる理由（前提 3）が書かれている。
+      同じ文書に、設定ファイルに保存した Redmine の API キーがグループのボリュームを控えるスナップショットのアーカイブに入ることと、ホストでそのアーカイブを読める人は、そのグループのコンテナに入れなくてもキーを取り出せることが書かれている
+      （2026-12-12 の設計のレビューで足した。変更前は「`docs/user/container-operations.md` の base に入っている道具の説明に、`redmine` を base に入れる理由（前提 3）が書かれている」だけだった。設計書の「人へ残す判断」はこの記載を約束していたが、条件に無く、利用者に届かないおそれがあったため。スナップショットから除外するかは引き続き https://github.com/devbasex/devbase/issues/569 で決める）
 - [ ] 12. CI の pytest（ `uv run --locked pytest tests/ -q` ）が通る。`tests/containers/` の既存のテストを壊さない
       前提の確認: `env -u DEVBASE_ROOT uv run --locked pytest tests/containers/ -q` → 624 件が通り、14 件を飛ばし、3 件が落ちた（2026-12-11、main の 0518bca）。
       落ちた 3 件は `test_base_image_link_stage.py` で、この開発コンテナがホストの docker にファイルを bind mount できないことによる（DooD の制約）。CI では起きない
@@ -179,7 +182,7 @@ E6 の後も E5 の設定ファイルはグループのボリュームに残る�
 | テスト | `env -u DEVBASE_ROOT uv run --locked pytest tests/ -q`（条件 3〜7・10・13 の Dockerfile の文言、条件 8 の entrypoint のリンクの段の振る舞い、条件 12） |
 | 静的解析・型検査 | `uvx ruff check --select=E9,F63,F7,F82 lib`・`python3 .github/scripts/proper_term_check.py` |
 | 手動確認（マージ前） | amd64 の端末で base と php を建て、それぞれのコンテナで `redmine --version` の版と、`/tmp` に配布物と checksums のファイルが無いことを見る（条件 1・2・6）。同じコンテナで `~/.redmine-cli.yaml` の symlink の先と `REDMINE_NO_UPDATE_CHECK` を見る（条件 8・10）。建てる前に `docker system df` で空きを見て、作業用のタグは記録を書いたら消す |
-| 手動確認（マージ前） | 作業用のグループのボリュームを付けたコンテナで、`REDMINE_NO_KEYRING=1` を付けて `redmine auth login` し（資格情報を設定ファイルに保存させる）、認証を要する読み取りが通ることを見る。その後にコンテナを作り直し、プロファイルを指定せずに同じ読み取りが同じテスト用のアカウントで通ることを見る（条件 9）。利用者のボリュームを付けないため `devbase up` は使わず、`docker run` で起動する（P3）。起動のときは、作業用のグループ名を環境変数 `DEVBASE_ACCOUNT_GROUP` に設定し、そのグループの作業用のボリュームを `/persistent/group` に、作業用の共通のボリュームを `/persistent/ai` に付ける（ `tests/containers/test_base_image_link_stage.py` の実機テストと同じ付け方）。`DEVBASE_ACCOUNT_GROUP` が無いと、entrypoint はリンクの段より前で止まり、コンテナが起動しない。作り直すときも、同じグループ名と同じ作業用のボリュームで起動する。接続先は作業用に立てたテスト用の Redmine とし、API キーはそこで作ったテスト専用のキーを使う。利用者の実際の API キーは使わない（共通原則 C1） |
+| 手動確認（マージ前） | 作業用のグループのボリュームを付けたコンテナで、`REDMINE_NO_KEYRING=1` を付けて `redmine auth login` し（資格情報を設定ファイルに保存させる）、認証を要する読み取りが通ることを見る。その後にコンテナを作り直し、プロファイルを指定せずに同じ読み取りが同じテスト用のアカウントで通ることを見る（条件 9）。利用者のボリュームを付けないため `devbase up` は使わず、`docker run` で起動する（P3）。起動のときは、作業用のグループ名を環境変数 `DEVBASE_ACCOUNT_GROUP` に設定し、そのグループの作業用のボリュームを `/persistent/group` に、作業用の共通のボリュームを `/persistent/ai` に付ける（ `tests/containers/test_base_image_link_stage.py` の実機テストと同じ付け方）。`DEVBASE_ACCOUNT_GROUP` が無いと、entrypoint はリンクの段より前で止まり、コンテナが起動しない。作り直すときも、同じグループ名と同じ作業用のボリュームで起動する。接続先は作業用に立てたテスト用の Redmine とし、API キーはそこで作ったテスト専用のキーを使う。利用者の実際の API キーは使わない（共通原則 C1）。キーの発行は「境界」の「確認してから行う」のとおり人の承認を得てから行い、確認を終えたらテスト用の Redmine でキーを無効にし、作業用のボリュームを消す |
 | 手動確認（マージ前） | arm64 の端末（macOS の Docker Desktop など）で base を建て、`redmine --version` が通ることを見る（条件 1・4）。非対話のセッションではキーチェーンを開けずに建てられないため、対話できるセッションで利用者が行う |
 
 ## 前提とする取り決め
@@ -195,7 +198,7 @@ E6 の後も E5 の設定ファイルはグループのボリュームに残る�
 | 区分 | 内容 |
 | --- | --- |
 | 常に行う | `tests/containers/` の範囲のテストと lint の実行 |
-| 確認してから行う | base に道具を足すことと、その版を決めること（ `.ndf/mvv.md` の P1。設計承認ゲートで人が見る）。<br>AI が `redmine` で Redmine に書き込むこと。作業先のリポジトリの `.ndf/project.json` の `issues.primary` に設定されていない Redmine へ書き込むときは、人の承認を得る（共通原則 C8）。この変更で CLI を base に入れる承認は、書き込みの承認を含まない |
+| 確認してから行う | base に道具を足すことと、その版を決めること（ `.ndf/mvv.md` の P1。設計承認ゲートで人が見る）。<br>AI が `redmine` で Redmine に書き込むこと。作業先のリポジトリの `.ndf/project.json` の `issues.primary` に設定されていない Redmine へ書き込むときは、人の承認を得る（共通原則 C8）。この変更で CLI を base に入れる承認は、書き込みの承認を含まない。<br>手動確認（マージ前）のために、作業用に立てたテスト用の Redmine でテスト専用の API キーを発行し、作業用のボリュームへ保存して使い、確認を終えたら無効にすること。テスト専用でも Redmine が認証に受け付けるキーなので、発行から無効化までを、設計承認ゲートで人が承認する範囲に含める（共通原則 C1）。承認を得る前にキーを発行しない |
 | 行わない | 実際の利用者の環境での `devbase up`（P3）。Redmine の資格情報やサーバの URL をイメージ・リポジトリに書くこと |
 
 ## 起票者の推定
