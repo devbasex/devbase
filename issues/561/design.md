@@ -1,10 +1,12 @@
 # AI CLI の起動定義: 利用者やツールが置いた同じ名前の定義が効くようにする（#561）
 
+> この文書は設計時点の記録である。`claude` の起動定義は、PR #565（ https://github.com/devbasex/devbase/pull/565 ）で廃止した。現在の振る舞いは確定仕様 [ai-cli-alias-loading.md](../../docs/specifications/ai-cli-alias-loading.md) にある。
+
 これまで、base イメージの起動定義は `claude` などを alias で定義していた。そのため、利用者やツールが置き場所（`~/.shellrc.d/`。作り直しても残るシェルの設定を置くディレクトリ）に置いた同じ名前の関数は呼ばれなかった。この設計は、`claude` の起動定義を廃止し、確認プロンプトの扱いを Claude Code の設定に任せることを推奨する。廃止するかは認証・認可に関わるため、設計承認ゲートで人が決める。退けたときは `claude` も関数にして、今のオプションを付け続ける（「人へ残す判断」）。残る 5 つ（`claudb`・`gemini`・`codex`・`kiro`・`agy`）は alias から関数に変え、置き場所の関数が後から上書きできるようにする。環境変数で外す案・読む順を入れ替える案・`claude` を関数として残す案は「決定の記録」に、Bash と Claude Code の一次情報は末尾の「外部の調査」にある。
 
 ## 今の姿
 
-何が起きたか・目的・受け入れ条件は要求仕様書（[issue-561-requirements.md](./issue-561-requirements.md)。要求の正）にある。この文書は「どう解くか」と「なぜその解き方か」だけを書く。
+何が起きたか・目的・受け入れ条件は要求仕様書（[issue-561-requirements.md](requirements.md)。要求の正）にある。この文書は「どう解くか」と「なぜその解き方か」だけを書く。
 
 ```mermaid
 flowchart LR
@@ -15,7 +17,7 @@ flowchart LR
 ```
 
 - 起動定義は 6 つの alias で、`~/.bashrc` が置き場所の読み込み器より先に読む。読む順は
-  [shellrc-dir.md](../docs/specifications/shellrc-dir.md) が外部に公開した仕様として定め、「同じ名前の alias は置き場所の定義が勝つ」と書く
+  [shellrc-dir.md](../../docs/specifications/shellrc-dir.md) が外部に公開した仕様として定め、「同じ名前の alias は置き場所の定義が勝つ」と書く
 - bash は単純コマンドの先頭の語を alias として先に置き換え、関数の検索はその後に行う（STD1・STD2）。読む順を後にしても、
   置き場所の**関数**は起動定義の alias に勝てない。alias のある名前で `claude() { ... }` と書くと、定義の行の `claude` が置き換わって構文の誤りになる
 - `claude` の確認プロンプトは、Claude Code の利用者の設定 `~/.claude/settings.json` の `permissions.defaultMode: "bypassPermissions"` でも省ける（PRD1）。
@@ -149,7 +151,7 @@ flowchart LR
 
 `test_ai_cli_aliases.py` の「定義に `$@` を含まない」の契約は alias のためのもので、関数では `"$@"` が引数を渡す役を持つため外す。代わりに 6 の「引数を後ろへ順に渡す」が同じ約束を縛る。
 
-詳細設計は別ファイル [issue-561-design-detail.md](./issue-561-design-detail.md) にある（新設する関数 5・シグネチャを変える関数 0。決定 6 の調べる処理は関数にせず、ファイルの最上位に書く）。
+詳細設計は別ファイル [issue-561-design-detail.md](design-detail.md) にある（新設する関数 5・シグネチャを変える関数 0。決定 6 の調べる処理は関数にせず、ファイルの最上位に書く）。
 
 ## 設計の結果
 

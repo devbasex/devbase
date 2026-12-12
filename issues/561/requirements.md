@@ -1,5 +1,7 @@
 # AI CLI の起動定義: 利用者やツールが置いた同じ名前の定義が効くようにする（#561）
 
+> この文書は設計時点の記録である。`claude` の起動定義は、PR #565（ https://github.com/devbasex/devbase/pull/565 ）で廃止した。現在の振る舞いは確定仕様 [ai-cli-alias-loading.md](../../docs/specifications/ai-cli-alias-loading.md) にある。
+
 元の Issue: https://github.com/devbasex/devbase/issues/561
 
 ## 何が起きたか
@@ -26,17 +28,17 @@
 
 不具合。
 
-仕様「[作り直しても残るシェルの設定](../docs/specifications/shellrc-dir.md)」は、置き場所を「設定を足すツールの置き場」として約束し、
+仕様「[作り直しても残るシェルの設定](../../docs/specifications/shellrc-dir.md)」は、置き場所を「設定を足すツールの置き場」として約束し、
 使う例に NDF の中継を挙げている。利用者向け文書も、置き場所を alias と関数を置く場所として案内している。その約束が `claude` などの名前で守られていない。
 
 ## 今の姿
 
 - base イメージは、AI CLI の起動定義（AI CLI を確認を省くオプション付きで起動させる定義）`containers/base/ai-cli-aliases.sh` を `/etc/devbase/ai-cli-aliases.sh` に置き、
   `~/.bashrc` から読む。中身は 6 つの alias（`claude`・`claudb`・`gemini`・`codex`・`kiro`・`agy`）で、各 CLI に
-  確認プロンプトを省くオプションを付ける。`claudb` は Amazon Bedrock 経由で Claude Code を起動する devbase だけの名前、`agy` は Antigravity CLI である（[AI CLI alias の読み込み](../docs/specifications/ai-cli-alias-loading.md)、
-  [コンテナ操作ガイドの「AI CLI の起動定義」](../docs/user/container-operations.md#ai-cli-の起動定義)）
+  確認プロンプトを省くオプションを付ける。`claudb` は Amazon Bedrock 経由で Claude Code を起動する devbase だけの名前、`agy` は Antigravity CLI である（[AI CLI alias の読み込み](../../docs/specifications/ai-cli-alias-loading.md)、
+  [コンテナ操作ガイドの「AI CLI の起動定義」](../../docs/user/container-operations.md#ai-cli-の起動定義)）
 - `~/.bashrc` は起動定義の**後**に置き場所の `*.sh` を読む処理（読み込み器 `/etc/devbase/shellrc-dir.sh`）を読む。仕様は「同じ名前の **alias** は
-  置き場所の定義が勝つ」と定める（[shellrc-dir.md の「読むもの・読む順」](../docs/specifications/shellrc-dir.md#読むもの読む順)）。
+  置き場所の定義が勝つ」と定める（[shellrc-dir.md の「読むもの・読む順」](../../docs/specifications/shellrc-dir.md#読むもの読む順)）。
   関数については何も定めていない
 - 根本原因: bash はコマンドの名前を引くとき、alias を関数より先に展開する。読む順を後にしても、置き場所の**関数**は
   devbase の alias に勝てない。さらに、alias がある名前で POSIX の形の関数定義（`claude() { ... }`）を書くと、
@@ -155,7 +157,7 @@ claude is aliased to `claude --dangerously-skip-permissions'
 | データ | 無い。利用者の設定ファイルを書き換えない |
 | 既存の振る舞い | 置き場所に置いたものごとに、下の表のとおり変わる |
 
-下の表の「決定 N」は、設計書（[issue-561-design.md](./issue-561-design.md)）の「決定の記録」の番号である。設計承認ゲートで承認されるまでは案である。
+下の表の「決定 N」は、設計書（[issue-561-design.md](design.md)）の「決定の記録」の番号である。設計承認ゲートで承認されるまでは案である。
 
 | 置き場所に置いたもの | 名前 | 変えた後の振る舞い |
 | --- | --- | --- |
@@ -165,8 +167,8 @@ claude is aliased to `claude --dangerously-skip-permissions'
 | 同じ名前の alias（例 `alias gemini='gemini --model x'`） | `gemini` など 5 つの名前 | alias を展開した後の名前が、devbase が定義する同じ名前の関数を呼ぶ。そのため、これまで付かなかった固定オプションが付くようになる（決定 1「5 つの起動定義を alias から関数に変える」の代償）。条件 4 が確かめるのは置き場所の `claude` の alias が残ることで、この変化は条件 4 の退行として扱わない |
 | 同じ名前の alias（例 `alias claude='claude --model x'`） | `claude`（決定 2 を退けて `claude` を関数で残す場合） | 5 つの名前と同じく、alias を展開した後に devbase の `claude` の関数が使われ、`--dangerously-skip-permissions` が新たに付く。`alias claude='echo relayed'` のように別のコマンドへ展開する alias は、今と同じく効く（条件 4） |
 | `unalias gemini` など | 5 つの名前 | これまでと同じく、固定オプションの付かない CLI を使い続けられる。devbase の起動定義が、関数を定義する前に置き場所のファイルを調べ、`unalias` で挙がった名前には関数を定義しないためである（決定 6）。ただし、標準エラーを捨てずに `unalias gemini` と書いた場合は、外す alias も関数も無いので、シェルを開くたびに `not found` が出る（行を消すか `2>/dev/null \|\| true` を付ければ出ない） |
-| これから起動定義を外したい | 5 つの名前 | `unset -f <名前>` か、同じ名前の関数を置く。この書き方を変更履歴と利用者向けの案内に載せる |
-| これから起動定義を外したい | `claude`（決定 2 を退けて `claude` を関数で残す場合） | 5 つの名前と同じく、`unset -f claude` か、同じ名前の関数を置く |
+| これから起動定義を外したい | 5 つの名前 | 置き場所のファイルに、`unset -f <名前>` を書くか、同じ名前の関数を定義する。この書き方を変更履歴と利用者向けの案内に載せる |
+| これから起動定義を外したい | `claude`（決定 2 を退けて `claude` を関数で残す場合） | 5 つの名前と同じく、置き場所のファイルに、`unset -f claude` を書くか、同じ名前の関数を定義する |
 
 ## ドメインイベント
 
@@ -186,9 +188,9 @@ claude is aliased to `claude --dangerously-skip-permissions'
 
 ## リリース後の確認の計画
 
-| 条件 | 経路を動かすバージョン | 確かめる時点 |
+| 条件 | 確認に使う devbase のバージョン | 確かめる時点 |
 | --- | --- | --- |
-| 1. 置き場所の `claude` 関数が作り直したコンテナで呼ばれる | 配ったバージョン | このリリースの後 |
+| 1. 置き場所の `claude` 関数が作り直したコンテナで呼ばれる | この変更を含めてリリースしたバージョン | このリリースの後 |
 
 ## 前提とする取り決め
 

@@ -5,9 +5,9 @@
   "document": "docs/glossary.md",
   "check": {
     "paths": [
-      "issues/*-requirements.md",
-      "issues/*-design.md",
-      "issues/*-design-decisions.md"
+      "issues/*/requirements.md",
+      "issues/*/design.md",
+      "issues/*/design-decisions.md"
     ],
     "term_sections": [
       "用語"

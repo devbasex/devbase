@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "issues": [566],
+  "tasks": [
+    {"id": "T1", "title": "ほかのグループのエントリはホームのものを消して張る、という今の振る舞いを縛る", "files": ["tests/containers/test_entrypoint_ai_settings.py"], "lines": 20, "criteria": ["566:12"], "after": []},
+    {"id": "T2", "title": "base に Redmine の CLI を固定した版で入れる", "files": ["containers/base/Dockerfile", "tests/containers/test_base_dockerfile_redmine.py"], "lines": 170, "criteria": ["566:1", "566:2", "566:3", "566:4", "566:5", "566:6", "566:7", "566:10", "566:13"], "after": []},
+    {"id": "T3", "title": "ログインの設定をグループのボリュームへ張り、ホームのものは残す", "files": ["containers/base/entrypoint.sh", "containers/base/entrypoint.sh::devbase_home_entry_is_kept", "containers/base/entrypoint.sh::devbase_ensure_entry", "containers/base/entrypoint.sh::devbase_apply_ai_settings", "tests/containers/test_entrypoint_ai_settings.py"], "lines": 160, "criteria": ["566:8", "566:9"], "after": ["T1"]},
+    {"id": "T4", "title": "利用者向けの文書と CHANGELOG を書く", "files": ["docs/user/container-operations.md", "CHANGELOG.md"], "lines": 30, "criteria": ["566:11"], "after": ["T2", "T3"]}
+  ],
+  "units": [
+    {"name": "Redmine の CLI", "tasks": ["T1", "T2", "T3", "T4"], "after": []}
+  ]
+}
