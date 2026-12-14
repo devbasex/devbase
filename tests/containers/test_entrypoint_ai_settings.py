@@ -74,7 +74,7 @@ def test_group_entries_point_at_the_group_volume(roots):
     setup(roots, "globex")
 
     for entry in (".claude.json", ".claude", ".gemini", ".local/share/kiro-cli",
-                  ".shellrc.d"):
+                  ".shellrc.d", ".redmine-cli.yaml"):
         link = home / entry
         assert link.is_symlink(), f"{entry} が symlink ではない"
         assert link.resolve() == (grp / entry).resolve()
@@ -295,6 +295,19 @@ def test_existing_real_directory_in_home_is_replaced(roots):
     assert (home / ".gemini").resolve() == (grp / ".gemini").resolve()
 
 
+def test_existing_real_file_in_home_is_replaced(roots):
+    """ホームのものを残す例外 (#566) は、ほかのグループのエントリへ広げない。"""
+    home, _, grp = roots
+    (home / ".claude.json").write_text('{"leftover": true}')
+
+    setup(roots)
+
+    link = home / ".claude.json"
+    assert link.is_symlink()
+    assert os.readlink(link) == str(grp / ".claude.json")
+    assert json.loads(link.read_text()) == {}
+
+
 def test_broken_symlink_in_home_is_replaced(roots):
     home, _, grp = roots
     (home / ".codex").symlink_to(home / "does-not-exist")
@@ -500,3 +513,138 @@ def test_deliberately_emptied_file_is_left_alone(roots):
     setup(roots, group_name="initech")
 
     assert (grp / ".claude.json").read_text() == ""
+
+
+# ---------------------------------------------------------------------------
+# Redmine の CLI の設定ファイル (#566)
+# ---------------------------------------------------------------------------
+
+REDMINE = ".redmine-cli.yaml"
+KEPT = "グループのボリュームへ張らずに残す"
+
+
+def kept_lines(result) -> list[str]:
+    return [line for line in result.stdout.splitlines() if KEPT in line]
+
+
+def test_redmine_config_is_linked_to_a_group_file_with_no_profiles(roots):
+    """空のファイルだと CLI が使えない default プロファイルを作るため ``profiles: {}`` を置く。"""
+    home, ai, grp = roots
+    result = setup(roots)
+
+    assert os.readlink(home / REDMINE) == str(grp / REDMINE)
+    assert (grp / REDMINE).is_file()
+    assert (grp / REDMINE).read_text() == "profiles: {}\n"
+    assert not os.path.lexists(ai / REDMINE)
+    assert kept_lines(result) == []
+
+
+def test_redmine_config_in_the_group_volume_survives_a_second_run(roots):
+    home, _, grp = roots
+    setup(roots)
+    (home / REDMINE).write_text("profiles:\n  work: {}\n")
+
+    result = setup(roots)
+
+    assert (grp / REDMINE).read_text() == "profiles:\n  work: {}\n"
+    assert os.readlink(home / REDMINE) == str(grp / REDMINE)
+    assert kept_lines(result) == []
+
+
+def test_redmine_config_is_linked_again_from_a_recreated_home(roots, tmp_path):
+    """コンテナの作り直し: ホームは新しくなり、グループのボリュームは同じものを付ける。"""
+    home, ai, grp = roots
+    setup(roots)
+    (home / REDMINE).write_text("profiles:\n  work: {}\n")
+    new_home = tmp_path / "new-home"
+    new_home.mkdir()
+
+    setup((new_home, ai, grp))
+
+    assert (new_home / REDMINE).read_text() == "profiles:\n  work: {}\n"
+
+
+def test_redmine_config_file_in_home_is_kept(roots):
+    home, _, grp = roots
+    (home / REDMINE).write_text("api_key: mine\n")
+
+    result = setup(roots)
+
+    assert not (home / REDMINE).is_symlink()
+    assert (home / REDMINE).read_text() == "api_key: mine\n"
+    # 資格情報をグループのほかのコンテナへ広げない
+    assert not os.path.lexists(grp / REDMINE)
+    assert kept_lines(result) == [
+        f"  ~/{REDMINE} は既にホームにあるため（種類: ファイル）、{KEPT}"]
+    assert "api_key" not in result.stdout + result.stderr
+
+
+def test_redmine_config_directory_in_home_is_kept(roots):
+    home, _, grp = roots
+    (home / REDMINE).mkdir()
+    (home / REDMINE / "inner").write_text("x")
+
+    result = setup(roots)
+
+    assert not (home / REDMINE).is_symlink()
+    assert (home / REDMINE / "inner").read_text() == "x"
+    assert not os.path.lexists(grp / REDMINE)
+    assert len(kept_lines(result)) == 1
+    assert "種類: ディレクトリ）" in kept_lines(result)[0]
+
+
+def test_redmine_config_special_file_in_home_is_kept(roots):
+    home, _, _ = roots
+    os.mkfifo(home / REDMINE)
+
+    result = setup(roots)
+
+    assert (home / REDMINE).is_fifo()
+    assert len(kept_lines(result)) == 1
+    assert "種類: ファイル・ディレクトリ以外）" in kept_lines(result)[0]
+
+
+@pytest.mark.parametrize("target_exists", [True, False])
+@pytest.mark.parametrize("group_exists", [True, False])
+def test_redmine_config_link_placed_by_the_user_is_kept_until_removed(
+        roots, tmp_path, target_exists, group_exists):
+    """張り替えると、利用者が気づかないまま別のアカウントへ切り替わる。"""
+    home, _, grp = roots
+    mine = tmp_path / "mine.yaml"
+    if target_exists:
+        mine.write_text("profiles:\n  mine: {}\n")
+    if group_exists:
+        grp.mkdir(parents=True)
+        (grp / REDMINE).write_text("profiles:\n  shared: {}\n")
+    (home / REDMINE).symlink_to(mine)
+
+    result = setup(roots)
+
+    assert os.readlink(home / REDMINE) == str(mine)
+    assert mine.exists() == target_exists
+    if target_exists:
+        assert mine.read_text() == "profiles:\n  mine: {}\n"
+    if group_exists:
+        assert (grp / REDMINE).read_text() == "profiles:\n  shared: {}\n"
+    assert len(kept_lines(result)) == 1
+    assert "種類: 別の場所を指すリンク）" in kept_lines(result)[0]
+
+    # 利用者がリンクを消して再起動すると、グループのボリュームの設定へ切り替わる
+    (home / REDMINE).unlink()
+    result = setup(roots)
+
+    assert os.readlink(home / REDMINE) == str(grp / REDMINE)
+    assert (grp / REDMINE).read_text() == (
+        "profiles:\n  shared: {}\n" if group_exists else "profiles: {}\n")
+    assert kept_lines(result) == []
+
+
+def test_other_entries_are_linked_when_the_redmine_config_is_kept(roots):
+    """残したエントリの後に並ぶ処理 (共有のリンク) まで止めない。"""
+    home, ai, grp = roots
+    (home / REDMINE).write_text("api_key: mine\n")
+
+    setup(roots)
+
+    assert os.readlink(home / ".claude") == str(grp / ".claude")
+    assert (home / ".claude" / "plugins").resolve() == (ai / ".claude" / "plugins").resolve()

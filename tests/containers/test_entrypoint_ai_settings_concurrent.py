@@ -320,7 +320,7 @@ def assert_no_leftovers(v: Volumes) -> None:
     assert sorted(names) == sorted(SHARED_CLAUDE)
     assert set(os.listdir(v.ai)) <= {".codex", ".serena", ".ssh", ".kiro", "share", ".claude"}
     assert set(os.listdir(v.grp)) <= {".claude.json", ".claude", ".gemini", ".local",
-                                      ".shellrc.d"}
+                                      ".shellrc.d", ".redmine-cli.yaml"}
 
 
 def assert_shared_links(v: Volumes) -> None:
@@ -718,7 +718,11 @@ def test_old_procedure_runs_after_the_new_stage(tmp_path):
     make_home_claude(old.home(0), plugins=2)
     r = run_script(setup_cmd(old.home(0), old.ai, old.grp), old.base, old=True)
     assert r.returncode == 0, r.stderr
-    assert new.snap() == old.snap()
+    new_snap, old_snap = new.snap(), old.snap()
+    # Redmine の CLI の設定ファイルの中身を書く処理は #566 で足したもので、修正前の手順には無い
+    assert new_snap[1].pop(".redmine-cli.yaml") == "F profiles: {}\n"
+    assert old_snap[1].pop(".redmine-cli.yaml") == "F "
+    assert new_snap == old_snap
     r = run_script(setup_cmd(new.home(1), new.ai, new.grp), new.base, old=True)
     assert r.returncode == 0, r.stderr
     assert_shared_links(new)
