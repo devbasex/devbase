@@ -469,7 +469,7 @@ graph TD
 
 | イメージ | ベース | 主な内容 | 用途 |
 |---------|-------|---------|------|
-| **base** | Ubuntu 26.04 | Docker CLI、Python 3、AWS CLI、gcloud、Node.js（LTS）、AI CLI、日本語フォント、PDF / OOXML の道具、shellcheck | 汎用開発環境の土台 |
+| **base** | Ubuntu 26.04 | Docker CLI、Python 3、AWS CLI、gcloud、Node.js（LTS）、AI CLI、日本語フォント、PDF / OOXML の道具、shellcheck、gitleaks | 汎用開発環境の土台 |
 | **general** | base | base のまま（道具を足さない） | 汎用開発環境 |
 | **php** | base | PHP 8.5、Composer、MySQL Shell | PHP 8.5 系 開発 |
 | **php85** | base | PHP 8.5、Composer、MySQL Shell | PHP 8.5 系 開発 |
@@ -600,6 +600,23 @@ curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /etc/a
 echo "deb [signed-by=/etc/apt/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
 sudo apt-get update && sudo apt-get install -y terraform
 ```
+
+### 機密の混入の検査（base 以降）
+
+base イメージには [gitleaks](https://github.com/gitleaks/gitleaks)（`gitleaks`）が入っています。
+API キーやトークンなどの機密が、コミットやファイルに混ざっていないかをコンテナの中で調べられます。
+
+```bash
+gitleaks git --staged --redact -v .   # コミットする前の、ステージした変更
+gitleaks git --redact -v .            # コミットの履歴
+gitleaks dir --redact -v .            # git の管理によらず、ディレクトリの中のファイル
+```
+
+見つかると終了コード 1 で終わります。`--redact` を付けると、見つけた値を伏せて表示します。
+コミットのたびの自動の検査は設定していません。要るリポジトリで、git のフックや CI から呼んでください。
+
+版は 8.30.1 に固定しています。`containers/snapshot` は base を継がないため入っていません。
+反映には、次の「Bash の静的検査」と同じく base の建て直しが要ります。
 
 ### Bash の静的検査（base 以降）
 
