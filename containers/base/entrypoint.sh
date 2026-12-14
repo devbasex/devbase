@@ -210,6 +210,8 @@ DEVBASE_GROUP_SETTINGS=(
     # /etc/devbase/shellrc-dir.sh 経由で中の *.sh を読む。ai-plugins の中継の本体が
     # ~/.claude にあるので、同じグループの単位にそろえる
     ".shellrc.d"
+    # Redmine の CLI の設定ファイル (#566)。資格情報は企業テナントに紐づく
+    ".redmine-cli.yaml"
 )
 
 # 分類 B のうち、既存コンテナのホームから初回だけ取り込むもの。
@@ -240,6 +242,7 @@ DEVBASE_FILE_ENTRIES=(
     "history.jsonl"
     "CLAUDE.md"
     "settings.json"
+    ".redmine-cli.yaml"
 )
 
 # 空で作ると**不正な JSON** になるエントリ。プレースホルダは `{}` にする。
@@ -260,6 +263,16 @@ DEVBASE_JSON_FILE_ENTRIES=(
     ".claude.json"
     ".credentials.json"
     "settings.json"
+)
+
+# Redmine の CLI の設定ファイル (#566)。この一覧に載ったエントリには 2 つの扱いが当たる。
+#
+# - プレースホルダは `profiles: {}` にする。空のファイルを置くと、CLI は古い形式の設定と
+#   して読み、サーバが空の使えない `default` プロファイルを作って書き戻す
+# - ホームに既にあるものは、devbase が張ったリンクでなければ消さずに残す
+#   (devbase_home_entry_is_kept)
+DEVBASE_REDMINE_CONFIG_ENTRIES=(
+    ".redmine-cli.yaml"
 )
 
 # パスの末尾要素が一覧に載っているか判定する (第 2 引数以降が一覧)。
@@ -342,8 +355,12 @@ devbase_ensure_entry() {
     if devbase_is_file_entry "$path"; then
         devbase_create_entry file "$path" || rc=$?
         # 作れたプロセスだけが中身を書く。ほかのプロセスが作ったものは触らない
-        if [ "$rc" -eq 0 ] && devbase_is_json_file_entry "$path"; then
-            printf '{}' > "$path"
+        if [ "$rc" -eq 0 ]; then
+            if devbase_is_json_file_entry "$path"; then
+                printf '{}' > "$path"
+            elif devbase_entry_name_in "$path" "${DEVBASE_REDMINE_CONFIG_ENTRIES[@]}"; then
+                printf 'profiles: {}\n' > "$path"
+            fi
         fi
     else
         devbase_create_entry dir "$path" || rc=$?
@@ -354,6 +371,32 @@ devbase_ensure_entry() {
 # <link_path> が <target_path> を指す symlink か判定する (何も出力しない)。
 devbase_link_is_set() {
     [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]
+}
+
+# ホームの <entry> を、グループのボリュームへ張らずに残すか判定する (#566)。
+#
+# devbase が張ったリンク (<target_path> を直接指す symlink) でないものがあれば、起動の
+# ログに 1 行出して 0 を返す。devbase_link_setting は既存のものを消して張り直すので、
+# 利用者の資格情報を断りなく消したり、別のアカウントの設定へ黙って切り替えたりしない
+# ために、呼ぶ前に確かめる。ここでは種類を見るだけで、中身を読まず、消さず、写さない。
+devbase_home_entry_is_kept() {
+    local home_root="$1" entry="$2" target_path="$3"
+    local path="$home_root/$entry" kind
+
+    [ -e "$path" ] || [ -L "$path" ] || return 1
+    devbase_link_is_set "$path" "$target_path" && return 1
+
+    # -d と -f はリンクの先をたどるため、-L を先に見る
+    if [ -L "$path" ]; then
+        kind="別の場所を指すリンク"
+    elif [ -d "$path" ]; then
+        kind="ディレクトリ"
+    elif [ -f "$path" ]; then
+        kind="ファイル"
+    else
+        kind="ファイル・ディレクトリ以外"
+    fi
+    echo "  ~/${entry} は既にホームにあるため（種類: ${kind}）、グループのボリュームへ張らずに残す"
 }
 
 # <link_path> を <target_path> への symlink にする。
@@ -525,6 +568,10 @@ devbase_apply_ai_settings() {
         devbase_link_setting "$home_root/$entry" "$ai_root/$entry" "$owner"
     done
     for entry in "${DEVBASE_GROUP_SETTINGS[@]}"; do
+        if devbase_entry_name_in "$entry" "${DEVBASE_REDMINE_CONFIG_ENTRIES[@]}" &&
+            devbase_home_entry_is_kept "$home_root" "$entry" "$group_root/$entry"; then
+            continue
+        fi
         devbase_link_setting "$home_root/$entry" "$group_root/$entry" "$owner"
     done
     for entry in "${DEVBASE_SHARED_CLAUDE_SETTINGS[@]}"; do
