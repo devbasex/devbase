@@ -173,6 +173,27 @@ RUN set -eux; \
 
 ENV PATH="/opt/google-cloud-sdk/bin:${PATH}"
 
+# gitleaks。コミットやファイルに機密が混ざっていないかを調べる。git のフックや AI が呼べるように base に置く。
+# 版と CPU ごとの sha256 は ARG にしない。ARG はビルドの引数で検証の基準値ごと変えられる。
+# 配布元のリリースは後から差し替えられるので、確かめた sha256 をここに固定し、一致しなければ
+# 展開せずにビルドを止める。版を上げるときは版と 2 つの sha256 を一緒に直す。
+RUN set -eux; \
+    GITLEAKS_VERSION=8.30.1; \
+    GITLEAKS_SHA256_AMD64=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb; \
+    GITLEAKS_SHA256_ARM64=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080; \
+    case "$(dpkg --print-architecture)" in \
+    amd64) gitleaks_arch="x64"; gitleaks_sha="${GITLEAKS_SHA256_AMD64}" ;; \
+    arm64) gitleaks_arch="arm64"; gitleaks_sha="${GITLEAKS_SHA256_ARM64}" ;; \
+    *) echo "Unsupported architecture for gitleaks: $(dpkg --print-architecture)"; exit 1 ;; \
+    esac; \
+    gitleaks_tar="gitleaks_${GITLEAKS_VERSION}_linux_${gitleaks_arch}.tar.gz"; \
+    cd /tmp; \
+    curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${gitleaks_tar}" -o "${gitleaks_tar}"; \
+    echo "${gitleaks_sha}  ${gitleaks_tar}" | sha256sum -c -; \
+    tar -xzf "${gitleaks_tar}" --no-same-owner -C /usr/local/bin gitleaks; \
+    rm -f "${gitleaks_tar}"; \
+    gitleaks version
+
 # OpenBao CLI (bao)。devbase の機密のサーバ backend と同じ 2.6 系に固定する (PLAN54)。
 # 起動中のコンテナから自分の機密を読み書きし、管理者は管理スクリプトをここから実行する。
 # .deb は systemd ユニットやシステムユーザーを伴うため使わず、tar.gz から bao だけを置く。
