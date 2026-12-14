@@ -83,6 +83,10 @@
   `DEVBASE_SKIP_USERNS=1` を付けて `install.sh` か `init` を打ちます。確かめる・戻すコマンドとして `devbase userns status` / `apply` / `revert` を
   足しました。macOS など VM の中でコンテナが動く端末では、VM の値を読んで変え方の案内だけを出します。ホストの設定だけでは
   codex のサンドボックスは動きません（Docker の既定の seccomp も止めます。#534）。
+- **base イメージに [gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1 を入れました。** コミットやファイルに機密が
+  混ざっていないかを、コンテナの中で `gitleaks git`・`gitleaks dir` で調べられます。コミットのたびの自動の検査は設定しません。
+  **反映には base イメージの建て直しが要ります**（`devbase build base --no-cache`。派生イメージを使っている場合はそれも建て直し、
+  コンテナを作り直します。[コンテナ操作ガイド](docs/user/container-operations.md#機密の混入の検査base-以降)）。
 
 ### Changed
 - **`devbase list` で停止中のプロジェクトを選んだとき、すぐに起動せず操作メニューを出すようにしました。**
