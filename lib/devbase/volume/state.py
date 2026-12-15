@@ -1,6 +1,6 @@
 """インスタンスごとの状態のボリュームを開発ユーザーが書ける形にする (#574)
 
-dev のインスタンスには ``devbase_state_<i>`` が ``/persistent/state`` に付く。空のボリュームは
+dev のインスタンスには ``devbase_state_<プロジェクト名>_<i>`` が ``/persistent/state`` に付く。空のボリュームは
 root の所有で付くため、そのままでは NDF (開発ユーザー) が ``$NDF_STATE_HOME`` を作れない。
 
 entrypoint の変更は base と派生イメージを建て直すまで効かないため、起動の後の処理で

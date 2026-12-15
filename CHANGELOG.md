@@ -6,9 +6,11 @@
 
 ### Added
 - **dev コンテナを作り直しても、NDF の記録とホスト名が変わらないようにしました（#574）。** dev のインスタンスごとに
-  状態のボリューム `devbase_state_<index>` を作って `/persistent/state` に付け、`NDF_STATE_HOME` を
-  `/persistent/state/<プロジェクト名>/ndf` へ向けます。同じグループの dev-1 と dev-2 の記録は混ざりません。ホスト名は
-  コンテナ名と同じ `<プロジェクト名>-<開発サービス名>-<index>` に固定します。反映には `devbase up` でコンテナを作り直して
+  状態のボリューム `devbase_state_<プロジェクト名>_<index>` を作って `/persistent/state` に付け、`NDF_STATE_HOME` を
+  `/persistent/state/ndf` へ向けます。同じグループの dev-1 と dev-2 の記録も、別のプロジェクトの記録も混ざりません。ホスト名は
+  `<プロジェクト名>-<ホストの要約>-<開発サービス名>-<index>`（例 `myapp-9f8e7d6c-dev-1`）に固定します。ホストの要約は docker の接続先の
+  ID から作る 8 桁で、別の端末や別の docker の接続先で同じリポジトリを立ち上げた dev とはホスト名が重なりません（63 文字を超えるときは
+  プロジェクト名を切り詰めて短くします。docker の接続先の ID を読めないときは固定しません）。反映には `devbase up` でコンテナを作り直して
   ください。作り直す前の `~/.local/state/ndf` の中身は移しません。
 - **dev コンテナに Redmine の CLI（[aarondpn/redmine-cli](https://github.com/aarondpn/redmine-cli) v2.20.3、コマンド名 `redmine`）を
   入れました（#566）。** base とすべての派生イメージで使えます。既定の設定ファイルをグループのボリュームに保存します。

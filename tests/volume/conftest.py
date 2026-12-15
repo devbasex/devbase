@@ -22,14 +22,25 @@ DEVBASE_MANAGED = {
     "CLOUDSDK_CONFIG": "/persistent/group/gcloud",
     "GOOGLE_WORKSPACE_CLI_CONFIG_DIR": "/persistent/group/gws",
     "GCP_AUTH_MODE": "adc",
-    # NDF の状態の置き場 (#574)。プロジェクト名は compose が展開する
-    "NDF_STATE_HOME": "/persistent/state/${COMPOSE_PROJECT_NAME}/ndf",
+    # NDF の状態の置き場 (#574)。状態のボリュームがプロジェクトごとなので、中は分けない
+    "NDF_STATE_HOME": "/persistent/state/ndf",
 }
 
 
 @pytest.fixture(autouse=True)
 def _declared_account_group(_isolate_env, monkeypatch):
     monkeypatch.setenv('DEVBASE_ACCOUNT_GROUP', 'acme')
+
+
+#: テストの docker の接続先 (daemon) の ID。固定するホスト名に要約が入る (#574)
+DOCKER_HOST_ID = "TEST:DAEMON:ID"
+
+
+@pytest.fixture(autouse=True)
+def _docker_host_id(monkeypatch):
+    """compose の生成が docker info を呼ばないよう、daemon の ID を決まった値にする (#574)"""
+    from devbase.volume import compose
+    monkeypatch.setattr(compose, "docker_host_id", lambda: DOCKER_HOST_ID)
 
 
 def write_compose(tmp_path, services: dict, volumes: dict | None = None) -> None:

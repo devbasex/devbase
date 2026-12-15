@@ -8,6 +8,7 @@ from typing import Optional
 from devbase.env import keys
 from devbase.errors import DevbaseError, DockerError
 from devbase.log import get_logger
+from devbase.utils.config import get_project_name
 
 logger = get_logger("devbase.volume.manager")
 
@@ -15,7 +16,8 @@ logger = get_logger("devbase.volume.manager")
 SHARED_VOLUME_PREFIX = "devbase_home_"
 WORK_VOLUME_PREFIX = "devbase_work_"
 # dev のインスタンスごとの状態の置き場 (#574)。NDF の記録のように、作り直しで失わず、
-# 同じグループの別のインスタンスとも混ぜない状態を置く
+# 同じグループの別のインスタンスとも混ぜない状態を置く。名前にプロジェクト名を入れ
+# (devbase_state_<プロジェクト名>_<index>)、別のプロジェクトのコンテナには付けない
 STATE_VOLUME_PREFIX = "devbase_state_"
 #: 状態のボリュームを付ける先
 STATE_TARGET = "/persistent/state"
@@ -230,9 +232,9 @@ class VolumeManager:
         """
         return f"{WORK_VOLUME_PREFIX}{index}"
 
-    def get_state_volume_for_index(self, index: int) -> str:
-        """インスタンスごとの状態のボリューム名 (devbase_state_{index}, #574)"""
-        return get_state_volume_for_index(index)
+    def get_state_volume_for_index(self, index: int, project_name: str) -> str:
+        """インスタンスごとの状態のボリューム名 (devbase_state_{project}_{index}, #574)"""
+        return get_state_volume_for_index(index, project_name)
 
     def get_ai_volume_for_index(self, index: int) -> str:
         """
@@ -249,7 +251,8 @@ class VolumeManager:
         """
         return HOME_UBUNTU_VOLUME
 
-    def ensure_volumes(self, scale: int, group: Optional[str] = None) -> None:
+    def ensure_volumes(self, scale: int, group: Optional[str] = None,
+                       project_name: Optional[str] = None) -> None:
         """
         Ensure required volumes exist for the specified scale
 
@@ -257,7 +260,7 @@ class VolumeManager:
         - devbase_home_ubuntu: Shared home directory for all containers
         - devbase_home_{group}: Per-account-group directory (PLAN39)
         - devbase_work_{i}: Project work directory per instance
-        - devbase_state_{i}: Per-instance state such as NDF's records (#574)
+        - devbase_state_{project}_{i}: Per-instance state such as NDF's records (#574)
         - devbase_vscode-server-bin: VS Code Server の本体, shared by all
           containers (#463)
         - vscode: Dev Containers の共有の置き場, shared by all containers (#507)
@@ -265,6 +268,8 @@ class VolumeManager:
         Args:
             scale: Number of container instances
             group: Account group name (省略時は DEVBASE_ACCOUNT_GROUP。既定の値は無い)
+            project_name: 状態のボリューム名に入れるプロジェクト名 (省略時は
+                COMPOSE_PROJECT_NAME か今のディレクトリの名前)
         """
         logger.info("Ensuring volumes for %d container(s)", scale)
 
@@ -272,6 +277,7 @@ class VolumeManager:
         # 不正なだけの入力エラーでも共有ボリュームが作られてから失敗して
         # しまい、Docker の状態が変わってしまう。
         group_volume = get_group_volume(group)
+        project_name = project_name or get_project_name()
 
         # Ensure shared home directory volume (once for all containers)
         self._ensure_volume(HOME_UBUNTU_VOLUME, "shared home")
@@ -288,7 +294,8 @@ class VolumeManager:
         # Create or verify work volumes for each instance
         for i in range(1, scale + 1):
             self._ensure_volume(self.get_work_volume_for_index(i))
-            self._ensure_volume(self.get_state_volume_for_index(i), "instance state")
+            self._ensure_volume(self.get_state_volume_for_index(i, project_name),
+                                "instance state")
 
     def _ensure_volume(self, volume_name: str,
                        label: Optional[str] = None) -> None:
@@ -356,9 +363,13 @@ def get_work_volume_for_index(index: int, project_name: str = None) -> str:
     return f"{WORK_VOLUME_PREFIX}{index}"
 
 
-def get_state_volume_for_index(index: int) -> str:
-    """インスタンスごとの状態のボリューム名 (devbase_state_{index}, #574)"""
-    return f"{STATE_VOLUME_PREFIX}{index}"
+def get_state_volume_for_index(index: int, project_name: str) -> str:
+    """インスタンスごとの状態のボリューム名 (devbase_state_{project_name}_{index}, #574)
+
+    作業ボリュームと違い、名前にプロジェクト名を入れる。番号だけの名前だと、別の
+    プロジェクトの同じ番号の dev にも同じボリュームが付き、その NDF の記録が見える。
+    """
+    return f"{STATE_VOLUME_PREFIX}{project_name}_{index}"
 
 
 def get_ai_volume_for_index(index: int, project_name: str = None) -> str:

@@ -1,8 +1,10 @@
 """Docker Compose file generation for scaled deployments"""
 
 import copy
+import hashlib
 import os
 import re
+import subprocess
 import yaml
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +15,7 @@ from typing import (
 from devbase.env import compose_migrate, gcp_auth, keys
 from devbase.errors import DockerError
 from devbase.log import get_logger
+from devbase.utils.config import get_project_name
 
 from . import bind_mounts
 from .manager import (
@@ -35,15 +38,22 @@ logger = get_logger(__name__)
 # 旧 /home/ubuntu マウントは非推奨のため scale 生成時に除去する
 _DEPRECATED_TARGET = CONTAINER_HOME
 
-#: NDF の状態の置き場 (#574)。インスタンスごとの状態のボリュームの中に、プロジェクトごとに
-#: 分けて置く。状態のボリュームは番号ごとで、別のプロジェクトの同じ番号の dev と共有するため。
-#: ``${COMPOSE_PROJECT_NAME}`` は compose が展開する (container_name と同じ)
+#: NDF の状態の置き場 (#574)。状態のボリュームはプロジェクトとインスタンスごとなので、
+#: その中にプロジェクト名で分けたディレクトリは要らない
 NDF_STATE_HOME = 'NDF_STATE_HOME'
-NDF_STATE_HOME_DIR = f'{STATE_TARGET}/${{COMPOSE_PROJECT_NAME}}/ndf'
+NDF_STATE_HOME_DIR = f'{STATE_TARGET}/ndf'
 
 # ホスト名を持たないネットワークの形 (#574)。ホストか別のコンテナの名前空間を使い、
 # hostname を書くと Docker が退ける
 _SHARED_UTS_NETWORK_MODES = ('host', 'container:', 'service:')
+#: ホスト名の長さの上限 (DNS のラベルの上限。#574)
+HOSTNAME_MAX_LENGTH = 63
+#: 長いホスト名を短くするときに、元のプロジェクト名から足す要約の桁数
+_HOSTNAME_DIGEST_LENGTH = 8
+#: ホスト名に足す docker のホストの要約の桁数 (#574)
+_HOST_ID_DIGEST_LENGTH = 8
+#: docker info の待ち時間上限 (秒)
+_DOCKER_INFO_TIMEOUT = 10
 
 # VS Code Server の置き場 (PLAN36 / #463)。本体 (bin/) だけを全コンテナ共通の
 # named volume に置く。コンテナの書き込みレイヤに置くと devbase up のたびに
@@ -186,6 +196,7 @@ def _build_volumes_section(
     config: dict, scale: int, group_volume: str,
     vscode_volume: Optional[str] = None,
     vscode_cache_volume: Optional[str] = None,
+    *, project_name: str,
 ) -> dict:
     """Build the volumes section for a scaled compose file."""
     # Copy original volumes (mysql, valkey, etc.) from config
@@ -204,7 +215,7 @@ def _build_volumes_section(
     # Add work volumes for each dev instance (external)
     for i in range(1, scale + 1):
         volumes[get_work_volume_for_index(i)] = {'external': True}
-        volumes[get_state_volume_for_index(i)] = {'external': True}
+        volumes[get_state_volume_for_index(i, project_name)] = {'external': True}
 
     # Add the VS Code Server binary volume (#463). 実際にマウントするときだけ
     # 宣言する。external は実体の存在を要求するため、使わない名前を書くと起動が落ちる。
@@ -597,13 +608,17 @@ def _apply_host_gateway(service: dict, environment: Mapping[str, str]) -> None:
 class _DevInstanceSpec:
     """dev の各インスタンスへ同じ形で当てる設定の組。
 
-    ``group_volume`` はグループのホームのボリューム名。``dev_environment`` は
+    ``group_volume`` はグループのホームのボリューム名。``project_name`` は状態のボリューム名と
+    固定するホスト名に入れるプロジェクト名、``host_id`` は固定するホスト名に要約を入れる docker の
+    daemon の ID (#574)。``dev_environment`` は
     devbase 由来の環境変数、``vscode_volume`` は VS Code Server のボリューム名
     (#463)、``vscode_cache_volume`` は Dev Containers の共有の置き場 (#507)、``host_gateway_environment`` はホストの loopback へ届かせるための
     上書き (#295)。
     """
 
     group_volume: str
+    project_name: str
+    host_id: Optional[str] = None
     dev_environment: Optional[Mapping[str, str]] = None
     vscode_volume: Optional[str] = None
     vscode_cache_volume: Optional[str] = None
@@ -618,7 +633,12 @@ def _build_dev_instance(
     """Build the service definition for one scaled dev instance (dev-<index>)."""
     service = copy.deepcopy(dev_service)
     service['container_name'] = f"${{COMPOSE_PROJECT_NAME}}-{dev_service_name}-{index}"
-    _set_fixed_hostname(service, service['container_name'])
+    hostname = fixed_hostname(spec.project_name, dev_service_name, index, spec.host_id)
+    if spec.host_id and hostname is None:
+        logger.warning(
+            "開発サービス名が長く、ホスト名を %d 文字に収められないため固定しません"
+            " (作り直すとホスト名が変わります)", HOSTNAME_MAX_LENGTH)
+    _set_fixed_hostname(service, hostname)
 
     # Insert tini as PID 1 so orphaned children are reaped (no zombies).
     # setdefault keeps an explicit `init: false` if the project set one.
@@ -636,21 +656,76 @@ def _build_dev_instance(
     service['volumes'] = _replace_volumes_for_instance(
         service.get('volumes', []), ai_volume, work_volume, spec.group_volume,
         spec.vscode_volume, spec.vscode_cache_volume,
-        get_state_volume_for_index(index),
+        get_state_volume_for_index(index, spec.project_name),
     )
 
     return service
 
 
-def _set_fixed_hostname(service: dict, hostname: str) -> None:
-    """ホスト名をコンテナ名と同じ名前に固定する (#574)。
+def docker_host_id() -> Optional[str]:
+    """今の docker の接続先 (daemon) の ID (#574)。読めなければ ``None``。
+
+    ``docker info`` の ``ID`` は daemon ごとに違い、コンテナを作り直しても変わらない。
+    devbase は compose を生成する前に docker の接続先 (context) を環境へ反映するので、
+    リモートの docker でも、コンテナを動かす側の daemon の ID を読む。
+    """
+    try:
+        result = subprocess.run(
+            ['docker', 'info', '--format', '{{.ID}}'],
+            capture_output=True, text=True, timeout=_DOCKER_INFO_TIMEOUT, check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        logger.debug("docker info を読めませんでした: %s", e)
+        return None
+    host_id = (result.stdout or '').strip()
+    if result.returncode != 0 or not host_id or host_id == '<no value>':
+        return None
+    return host_id
+
+
+def fixed_hostname(project_name: str, dev_service_name: str, index: int,
+                   host_id: Optional[str]) -> Optional[str]:
+    """dev のインスタンスに固定するホスト名 (#574)。
+
+    ``<プロジェクト名>-<ホストの要約>-<開発サービス名>-<index>``。ホストの要約は docker の
+    daemon の ID (``host_id``) の sha256 の先頭 8 桁で、同じリポジトリを別の端末や別の docker
+    の接続先で立ち上げた dev とホスト名が重ならない (NDF はマシンをホスト名で見分けるため、
+    重なると別のマシンのロックを自分のものと見る)。``host_id`` が無ければ ``None``
+    (ホスト名を書かず、コンテナ ID のまま)。
+
+    63 文字を超えるときはプロジェクト名を前から切り詰め、元のプロジェクト名の sha256 の
+    先頭 8 桁を挟んで 63 文字に収める (``<切り詰めた名前>-<8 桁>-<ホストの要約>-<開発サービス名>-<index>``)。
+    切り詰めても同じ入力から同じ名前になり、前だけが同じ別のプロジェクトとは要約で分かれる。
+    プロジェクト名を 1 文字も残せないほど開発サービス名が長いときは ``None``。
+    """
+    if not host_id:
+        return None
+    host_digest = hashlib.sha256(host_id.encode()).hexdigest()[:_HOST_ID_DIGEST_LENGTH]
+    suffix = f"-{host_digest}-{dev_service_name}-{index}"
+    hostname = f"{project_name}{suffix}"
+    if len(hostname) <= HOSTNAME_MAX_LENGTH:
+        return hostname
+    digest = hashlib.sha256(project_name.encode()).hexdigest()[:_HOSTNAME_DIGEST_LENGTH]
+    head_length = HOSTNAME_MAX_LENGTH - len(suffix) - len(digest) - 1
+    head = project_name[:max(head_length, 0)].rstrip('-_.')
+    if not head:
+        return None
+    return f"{head}-{digest}{suffix}"
+
+
+def _set_fixed_hostname(service: dict, hostname: Optional[str]) -> None:
+    """ホスト名を :func:`fixed_hostname` の名前に固定する (#574)。
 
     書かないとコンテナ ID になり、作り直すと変わる。NDF はマシンをホスト名で見分けるため、
     変わると前のコンテナが掛けたロックを別のマシンのものとして期限まで待つ。
     ホストか別のコンテナのネットワークを使う dev には書かない (Docker が退ける)。
+    ``hostname`` が ``None`` (docker のホストの ID を読めない・63 文字に収められない) なら
+    書かない (警告は呼ぶ側が出す)。
     """
     network_mode = str(service.get('network_mode') or '')
     if network_mode.startswith(_SHARED_UTS_NETWORK_MODES):
+        return
+    if hostname is None:
         return
     service['hostname'] = hostname
 
@@ -966,6 +1041,8 @@ def generate_scaled_compose(
 
     spec = _DevInstanceSpec(
         group_volume=group_volume,
+        project_name=get_project_name(),
+        host_id=_host_id_for_hostname(dev_service, dev_service_name),
         dev_environment=dev_environment,
         vscode_volume=_vscode_volume(dev_service),
         vscode_cache_volume=_vscode_cache_volume(dev_service),
@@ -1000,12 +1077,31 @@ def generate_scaled_compose(
         'services': scaled_services,
         'volumes': _build_volumes_section(
             config, scale, spec.group_volume, spec.vscode_volume,
-            spec.vscode_cache_volume),
+            spec.vscode_cache_volume, project_name=spec.project_name),
         'networks': _build_networks_section(config),
     }
 
     _write_compose(scaled_config, override_file)
     return override_file
+
+
+def _host_id_for_hostname(dev_service: dict, dev_service_name: str) -> Optional[str]:
+    """固定するホスト名に使う docker の daemon の ID を読む (#574)。
+
+    ホスト名を書かない dev サービス (ホストか別のコンテナのネットワークを使う) では docker を
+    呼ばない。読めないときは警告を 1 行出し、ホスト名を固定しない。docker の接続先をまたいで
+    同じホスト名になるより、作り直しで変わる方が害が小さいため。
+    """
+    network_mode = str(dev_service.get('network_mode') or '')
+    if network_mode.startswith(_SHARED_UTS_NETWORK_MODES):
+        return None
+    host_id = docker_host_id()
+    if host_id is None:
+        logger.warning(
+            "docker の接続先の ID を読めないため、%s のホスト名を固定しません"
+            " (作り直すとホスト名が変わります)", dev_service_name)
+        return None
+    return host_id
 
 
 def _vscode_volume(dev_service: dict) -> Optional[str]:
