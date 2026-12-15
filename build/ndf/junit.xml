@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="6" skipped="0" tests="6" time="0.724" timestamp="2026-12-16T07:14:24.299013+09:00" hostname="ip-10-21-11-134"><testcase classname="tests.volume.test_compose_instance_state" name="test_hostname_is_fixed_and_the_same_after_regenerating" file="tests/volume/test_compose_instance_state.py" line="152" time="0.055"><failure message="AssertionError: dev-1 にホスト名が無い&#10;assert None&#10; +  where None = &lt;built-in method get of dict object at 0x747a6ecfe580&gt;('hostname')&#10; +    where &lt;built-in method get of dict object at 0x747a6ecfe580&gt; = {'container_name': '${COMPOSE_PROJECT_NAME}-dev-1', 'environment': {'CLOUDSDK_CONFIG': '/persistent/group/gcloud', 'DE...TH_MODE': 'adc', 'GOOGLE_WORKSPACE_CLI_CONFIG_DIR': '/persistent/group/gws'}, 'image': 'dev:latest', 'init': True, ...}.get">in_tmp_cwd = PosixPath('/tmp/ndf-574-ed002160/pytest-of-hammer/pytest-0/popen-gw4/test_hostname_is_fixed_and_the0')
+
+    def test_hostname_is_fixed_and_the_same_after_regenerating(in_tmp_cwd):
+        """ホスト名を compose に書く。書かないとコンテナ ID になり、作り直すと変わる。"""
+        write_compose(in_tmp_cwd, {"dev": {"image": "dev:latest"}})
+    
+        compose.generate_scaled_compose(scale=2)
+        before = load_scaled(in_tmp_cwd)["services"]
+        compose.generate_scaled_compose(scale=2)
+        after = load_scaled(in_tmp_cwd)["services"]
+    
+        for name in ("dev-1", "dev-2"):
+&gt;           assert before[name].get("hostname"), f"{name} にホスト名が無い"
+E           AssertionError: dev-1 にホスト名が無い
+E           assert None
+E            +  where None = &lt;built-in method get of dict object at 0x747a6ecfe580&gt;('hostname')
+E            +    where &lt;built-in method get of dict object at 0x747a6ecfe580&gt; = {'container_name': '${COMPOSE_PROJECT_NAME}-dev-1', 'environment': {'CLOUDSDK_CONFIG': '/persistent/group/gcloud', 'DE...TH_MODE': 'adc', 'GOOGLE_WORKSPACE_CLI_CONFIG_DIR': '/persistent/group/gws'}, 'image': 'dev:latest', 'init': True, ...}.get
+
+/home/hammer/devbase/.worktrees/run/574/tests/volume/test_compose_instance_state.py:163: AssertionError</failure></testcase><testcase classname="tests.volume.test_compose_instance_state" name="test_ensure_volumes_creates_the_state_volumes" file="tests/volume/test_compose_instance_state.py" line="127" time="0.046"><failure message="AssertionError: dev-1 に NDF_STATE_HOME が無い&#10;assert None">in_tmp_cwd = PosixPath('/tmp/ndf-574-ed002160/pytest-of-hammer/pytest-0/popen-gw3/test_ensure_volumes_creates_th0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7f5d0d778e90&gt;
+
+    def test_ensure_volumes_creates_the_state_volumes(in_tmp_cwd, monkeypatch):
+        """compose が external で宣言する状態のボリュームを、起動の前に作る。
+    
+        作られていないと external のボリュームが無いため ``docker compose up`` が落ちる。
+        """
+        write_compose(in_tmp_cwd, {"dev": {"image": "dev:latest"}})
+        compose.generate_scaled_compose(scale=2)
+        scaled = load_scaled(in_tmp_cwd)
+&gt;       state_volumes = {_state_location(scaled, name)[0] for name in ("dev-1", "dev-2")}
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/home/hammer/devbase/.worktrees/run/574/tests/volume/test_compose_instance_state.py:136: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+scaled = {'networks': {'net': {'driver': 'bridge'}}, 'services': {'dev-1': {'container_name': '${COMPOSE_PROJECT_NAME}-dev-1', ...untu': {'external': True}, 'devbase_vscode-server-bin': {'external': True}, 'devbase_work_1': {'external': True}, ...}}
+service_name = 'dev-1'
+
+    def _state_location(scaled: dict, service_name: str) -&gt; tuple[str, str]:
+        """``NDF_STATE_HOME`` が指す ``(ボリューム名, ボリュームの中の位置)`` を返す。
+    
+        ``NDF_STATE_HOME`` を含むマウントのうち最も深いものを、その置き場とみなす。
+        """
+        service = scaled["services"][service_name]
+        state_home = _env_value(service, "NDF_STATE_HOME")
+&gt;       assert state_home, f"{service_name} に NDF_STATE_HOME が無い"
+E       AssertionError: dev-1 に NDF_STATE_HOME が無い
+E       assert None
+
+/home/hammer/devbase/.worktrees/run/574/tests/volume/test_compose_instance_state.py:68: AssertionError</failure></testcase><testcase classname="tests.volume.test_compose_instance_state" name="test_state_home_is_on_a_named_volume_that_survives_recreation" file="tests/volume/test_compose_instance_state.py" line="83" time="0.047"><failure message="AssertionError: dev-1 に NDF_STATE_HOME が無い&#10;assert None">in_tmp_cwd = PosixPath('/tmp/ndf-574-ed002160/pytest-of-hammer/pytest-0/popen-gw0/test_state_home_is_on_a_named_0')
+
+    def test_state_home_is_on_a_named_volume_that_survives_recreation(in_tmp_cwd):
+        """作り直しても中身が残る: NDF_STATE_HOME が external の名前付きボリュームの中を指す。
+    
+        コンテナの書き込み層 (今の ~/.local/state/ndf) や共有の置き場ではない。
+        """
+        write_compose(in_tmp_cwd, {"dev": {"image": "dev:latest"}})
+    
+        compose.generate_scaled_compose(scale=1)
+        scaled = load_scaled(in_tmp_cwd)
+    
+&gt;       source, _ = _state_location(scaled, "dev-1")
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/home/hammer/devbase/.worktrees/run/574/tests/volume/test_compose_instance_state.py:94: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+scaled = {'networks': {'net': {'driver': 'bridge'}}, 'services': {'dev-1': {'container_name': '${COMPOSE_PROJECT_NAME}-dev-1', ...untu': {'external': True}, 'devbase_vscode-server-bin': {'external': True}, 'devbase_work_1': {'external': True}, ...}}
+service_name = 'dev-1'
+
+    def _state_location(scaled: dict, service_name: str) -&gt; tuple[str, str]:
+        """``NDF_STATE_HOME`` が指す ``(ボリューム名, ボリュームの中の位置)`` を返す。
+    
+        ``NDF_STATE_HOME`` を含むマウントのうち最も深いものを、その置き場とみなす。
+        """
+        service = scaled["services"][service_name]
+        state_home = _env_value(service, "NDF_STATE_HOME")
+&gt;       assert state_home, f"{service_name} に NDF_STATE_HOME が無い"
+E       AssertionError: dev-1 に NDF_STATE_HOME が無い
+E       assert None
+
+/home/hammer/devbase/.worktrees/run/574/tests/volume/test_compose_instance_state.py:68: AssertionError</failure></testcase><testcase classname="tests.volume.test_compose_instance_state" name="test_hostname_differs_between_instances" file="tests/volume/test_compose_instance_state.py" line="166" time="0.046"><failure message="AssertionError: assert None&#10; +  where None = &lt;built-in method get of dict object at 0x7f1b257da640&gt;('hostname')&#10; +    where &lt;built-in method get of dict object at 0x7f1b257da640&gt; = {'container_name': '${COMPOSE_PROJECT_NAME}-dev-1', 'environment': {'CLOUDSDK_CONFIG': '/persistent/group/gcloud', 'DE...TH_MODE': 'adc', 'GOOGLE_WORKSPACE_CLI_CONFIG_DIR': '/persistent/group/gws'}, 'image': 'dev:latest', 'init': True, ...}.get">in_tmp_cwd = PosixPath('/tmp/ndf-574-ed002160/pytest-of-hammer/pytest-0/popen-gw6/test_hostname_differs_between_0')
+
+    def test_hostname_differs_between_instances(in_tmp_cwd):
+        """dev-1 と dev-2 は NDF から別のマシンに見える。"""
+        write_compose(in_tmp_cwd, {"dev": {"image": "dev:latest"}})
+    
+        compose.generate_scaled_compose(scale=2)
+        services = load_scaled(in_tmp_cwd)["services"]
+    
+&gt;       assert services["dev-1"].get("hostname")
+E       AssertionError: assert None
+E        +  where None = &lt;built-in method get of dict object at 0x7f1b257da640&gt;('hostname')
+E        +    where &lt;built-in method get of dict object at 0x7f1b257da640&gt; = {'container_name': '${COMPOSE_PROJECT_NAME}-dev-1', 'environment': {'CLOUDSDK_CONFIG': '/persistent/group/gcloud', 'DE...TH_MODE': 'adc', 'GOOGLE_WORKSPACE_CLI_CONFIG_DIR': '/persistent/group/gws'}, 'image': 'dev:latest', 'init': True, ...}.get
+
+/home/hammer/devbase/.worktrees/run/574/tests/volume/test_compose_instance_state.py:174: AssertionError</failure></testcase><testcase classname="tests.volume.test_compose_instance_state" name="test_state_home_is_the_same_after_regenerating" file="tests/volume/test_compose_instance_state.py" line="114" time="0.058"><failure message="AssertionError: dev-1 に NDF_STATE_HOME が無い&#10;assert None">in_tmp_cwd = PosixPath('/tmp/ndf-574-ed002160/pytest-of-hammer/pytest-0/popen-gw2/test_state_home_is_the_same_af0')
+
+    def test_state_home_is_the_same_after_regenerating(in_tmp_cwd):
+        """作り直し (構成の生成し直し) の前後で、同じインスタンスの置き場が変わらない。"""
+        write_compose(in_tmp_cwd, {"dev": {"image": "dev:latest"}})
+    
+        compose.generate_scaled_compose(scale=2)
+        before = load_scaled(in_tmp_cwd)
+        compose.generate_scaled_compose(scale=2)
+        after = load_scaled(in_tmp_cwd)
+    
+        for name in ("dev-1", "dev-2"):
+&gt;           assert _state_location(before, name) == _state_location(after, name)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/home/hammer/devbase/.worktrees/run/574/tests/volume/test_compose_instance_state.py:125: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+scaled = {'networks': {'net': {'driver': 'bridge'}}, 'services': {'dev-1': {'container_name': '${COMPOSE_PROJECT_NAME}-dev-1', ...untu': {'external': True}, 'devbase_vscode-server-bin': {'external': True}, 'devbase_work_1': {'external': True}, ...}}
+service_name = 'dev-1'
+
+    def _state_location(scaled: dict, service_name: str) -&gt; tuple[str, str]:
+        """``NDF_STATE_HOME`` が指す ``(ボリューム名, ボリュームの中の位置)`` を返す。
+    
+        ``NDF_STATE_HOME`` を含むマウントのうち最も深いものを、その置き場とみなす。
+        """
+        service = scaled["services"][service_name]
+        state_home = _env_value(service, "NDF_STATE_HOME")
+&gt;       assert state_home, f"{service_name} に NDF_STATE_HOME が無い"
+E       AssertionError: dev-1 に NDF_STATE_HOME が無い
+E       assert None
+
+/home/hammer/devbase/.worktrees/run/574/tests/volume/test_compose_instance_state.py:68: AssertionError</failure></testcase><testcase classname="tests.volume.test_compose_instance_state" name="test_state_home_differs_between_instances_of_the_same_group" file="tests/volume/test_compose_instance_state.py" line="102" time="0.060"><failure message="AssertionError: dev-1 に NDF_STATE_HOME が無い&#10;assert None">in_tmp_cwd = PosixPath('/tmp/ndf-574-ed002160/pytest-of-hammer/pytest-0/popen-gw1/test_state_home_differs_betwee0')
+
+    def test_state_home_differs_between_instances_of_the_same_group(in_tmp_cwd):
+        """同じグループの dev-1 と dev-2 の NDF_STATE_HOME が別の場所を指す。"""
+        write_compose(in_tmp_cwd, {"dev": {"image": "dev:latest"}})
+    
+        compose.generate_scaled_compose(scale=2)
+        scaled = load_scaled(in_tmp_cwd)
+    
+&gt;       dev1_volume, _ = _state_location(scaled, "dev-1")
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/home/hammer/devbase/.worktrees/run/574/tests/volume/test_compose_instance_state.py:110: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+scaled = {'networks': {'net': {'driver': 'bridge'}}, 'services': {'dev-1': {'container_name': '${COMPOSE_PROJECT_NAME}-dev-1', ...untu': {'external': True}, 'devbase_vscode-server-bin': {'external': True}, 'devbase_work_1': {'external': True}, ...}}
+service_name = 'dev-1'
+
+    def _state_location(scaled: dict, service_name: str) -&gt; tuple[str, str]:
+        """``NDF_STATE_HOME`` が指す ``(ボリューム名, ボリュームの中の位置)`` を返す。
+    
+        ``NDF_STATE_HOME`` を含むマウントのうち最も深いものを、その置き場とみなす。
+        """
+        service = scaled["services"][service_name]
+        state_home = _env_value(service, "NDF_STATE_HOME")
+&gt;       assert state_home, f"{service_name} に NDF_STATE_HOME が無い"
+E       AssertionError: dev-1 に NDF_STATE_HOME が無い
+E       assert None
+
+/home/hammer/devbase/.worktrees/run/574/tests/volume/test_compose_instance_state.py:68: AssertionError</failure></testcase></testsuite></testsuites>
