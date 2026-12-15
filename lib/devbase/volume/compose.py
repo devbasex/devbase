@@ -17,6 +17,7 @@ from devbase.log import get_logger
 from . import bind_mounts
 from .manager import (
     CONTAINER_HOME,
+    STATE_TARGET,
     VSCODE_BIN_TARGET,
     VSCODE_CACHE_TARGET,
     VSCODE_CACHE_VOLUME,
@@ -24,6 +25,7 @@ from .manager import (
     VSCODE_SERVER_VOLUME,
     get_ai_volume_for_index,
     get_group_volume,
+    get_state_volume_for_index,
     get_work_volume_for_index,
     resolve_account_group,
 )
@@ -32,6 +34,16 @@ logger = get_logger(__name__)
 
 # 旧 /home/ubuntu マウントは非推奨のため scale 生成時に除去する
 _DEPRECATED_TARGET = CONTAINER_HOME
+
+#: NDF の状態の置き場 (#574)。インスタンスごとの状態のボリュームの中に、プロジェクトごとに
+#: 分けて置く。状態のボリュームは番号ごとで、別のプロジェクトの同じ番号の dev と共有するため。
+#: ``${COMPOSE_PROJECT_NAME}`` は compose が展開する (container_name と同じ)
+NDF_STATE_HOME = 'NDF_STATE_HOME'
+NDF_STATE_HOME_DIR = f'{STATE_TARGET}/${{COMPOSE_PROJECT_NAME}}/ndf'
+
+# ホスト名を持たないネットワークの形 (#574)。ホストか別のコンテナの名前空間を使い、
+# hostname を書くと Docker が退ける
+_SHARED_UTS_NETWORK_MODES = ('host', 'container:', 'service:')
 
 # VS Code Server の置き場 (PLAN36 / #463)。本体 (bin/) だけを全コンテナ共通の
 # named volume に置く。コンテナの書き込みレイヤに置くと devbase up のたびに
@@ -120,6 +132,7 @@ def _replace_volumes_for_instance(
     volumes: list, ai_volume: str, work_volume: str, group_volume: str,
     vscode_volume: Optional[str] = None,
     vscode_cache_volume: Optional[str] = None,
+    state_volume: Optional[str] = None,
 ) -> list:
     """Replace volume mounts in a service's volumes list for a specific instance.
 
@@ -127,6 +140,7 @@ def _replace_volumes_for_instance(
     /persistent/ai is mapped to ai_volume (shared by every container).
     /persistent/group is mapped to group_volume (shared within the account group).
     /work is mapped to work_volume.
+    /persistent/state is mapped to state_volume (per instance, #574) when given.
 
     ``vscode_volume`` は ``~/.vscode-server/bin`` へ足すボリューム (#463)。
     上の 3 つと違って**差し替えではなく追加**で、プロジェクトが同じマウント先を
@@ -139,6 +153,8 @@ def _replace_volumes_for_instance(
         '/persistent/group': group_volume,
         '/work': work_volume,
     }
+    if state_volume:
+        replacements[STATE_TARGET] = state_volume
     replaced_targets = set()
     new_volumes = []
 
@@ -188,6 +204,7 @@ def _build_volumes_section(
     # Add work volumes for each dev instance (external)
     for i in range(1, scale + 1):
         volumes[get_work_volume_for_index(i)] = {'external': True}
+        volumes[get_state_volume_for_index(i)] = {'external': True}
 
     # Add the VS Code Server binary volume (#463). 実際にマウントするときだけ
     # 宣言する。external は実体の存在を要求するため、使わない名前を書くと起動が落ちる。
@@ -601,6 +618,7 @@ def _build_dev_instance(
     """Build the service definition for one scaled dev instance (dev-<index>)."""
     service = copy.deepcopy(dev_service)
     service['container_name'] = f"${{COMPOSE_PROJECT_NAME}}-{dev_service_name}-{index}"
+    _set_fixed_hostname(service, service['container_name'])
 
     # Insert tini as PID 1 so orphaned children are reaped (no zombies).
     # setdefault keeps an explicit `init: false` if the project set one.
@@ -618,9 +636,23 @@ def _build_dev_instance(
     service['volumes'] = _replace_volumes_for_instance(
         service.get('volumes', []), ai_volume, work_volume, spec.group_volume,
         spec.vscode_volume, spec.vscode_cache_volume,
+        get_state_volume_for_index(index),
     )
 
     return service
+
+
+def _set_fixed_hostname(service: dict, hostname: str) -> None:
+    """ホスト名をコンテナ名と同じ名前に固定する (#574)。
+
+    書かないとコンテナ ID になり、作り直すと変わる。NDF はマシンをホスト名で見分けるため、
+    変わると前のコンテナが掛けたロックを別のマシンのものとして期限まで待つ。
+    ホストか別のコンテナのネットワークを使う dev には書かない (Docker が退ける)。
+    """
+    network_mode = str(service.get('network_mode') or '')
+    if network_mode.startswith(_SHARED_UTS_NETWORK_MODES):
+        return
+    service['hostname'] = hostname
 
 
 def _build_scaled_services(
@@ -828,6 +860,8 @@ def _resolve_group_environment(
         keys.DEVBASE_ACCOUNT_GROUP: account_group,
         # gcloud / gws の設定ディレクトリと解決済みの認証モード (PLAN39)
         **gcp_auth.container_env(os.environ),
+        # NDF の状態をインスタンスごとの状態のボリュームへ向ける (#574)
+        NDF_STATE_HOME: NDF_STATE_HOME_DIR,
     }
 
 

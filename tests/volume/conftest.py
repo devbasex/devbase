@@ -15,13 +15,15 @@ import pytest
 import yaml
 
 
-# devbase 自身が dev サービスへ常に載せる環境変数 (PLAN39)。``DEVBASE_ACCOUNT_GROUP`` の値は
+# devbase 自身が dev サービスへ常に載せる環境変数 (PLAN39・#574)。``DEVBASE_ACCOUNT_GROUP`` の値は
 # 下の ``_declared_account_group`` が置く ``acme`` に対応する。
 DEVBASE_MANAGED = {
     "DEVBASE_ACCOUNT_GROUP": "acme",
     "CLOUDSDK_CONFIG": "/persistent/group/gcloud",
     "GOOGLE_WORKSPACE_CLI_CONFIG_DIR": "/persistent/group/gws",
     "GCP_AUTH_MODE": "adc",
+    # NDF の状態の置き場 (#574)。プロジェクト名は compose が展開する
+    "NDF_STATE_HOME": "/persistent/state/${COMPOSE_PROJECT_NAME}/ndf",
 }
 
 

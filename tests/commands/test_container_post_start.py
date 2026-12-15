@@ -567,7 +567,12 @@ def _root_execs(events, marker):
 
 def _bin_fixes(events):
     """bin の所有者の直し (#463) を打ったコンテナ名"""
-    return _root_execs(events, 'owner_of')
+    return _root_execs(events, 'owner_of /home/ubuntu/.vscode-server')
+
+
+def _state_fixes(events):
+    """状態の置き場の所有者の直し (#574) を打ったコンテナ名"""
+    return _root_execs(events, 'owner_of /persistent/state')
 
 
 def _cache_prunes(events):
@@ -603,6 +608,22 @@ def test_scale_and_post_start_prepare_vscode_bin_on_the_targets(harness):
     _running(harness, 1, 2)
     assert container.cmd_post_start() == 0
     assert _bin_fixes(harness['events']) == ['real-dev-1', 'real-dev-2']
+
+
+def test_up_scale_and_post_start_prepare_the_state_dir_on_the_targets(harness):
+    """#574: 状態のボリュームの所有者を、起動の後の処理で対象の番号ごとに直す"""
+    harness['setup'](scale=2)
+    assert container.cmd_up() == 0
+    assert _state_fixes(harness['events']) == ['real-dev-1', 'real-dev-2']
+
+    harness['events'].clear()
+    assert container.cmd_scale(3) == 0
+    assert _state_fixes(harness['events']) == ['real-dev-3']
+
+    harness['events'].clear()
+    _running(harness, 1, 2)
+    assert container.cmd_post_start() == 0
+    assert _state_fixes(harness['events']) == ['real-dev-1', 'real-dev-2']
 
 
 def test_vscode_bin_failure_does_not_stop_post_start(harness, monkeypatch):

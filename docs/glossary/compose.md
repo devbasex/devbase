@@ -14,3 +14,4 @@ devbase up が作る compose の生成物とプロファイル（docs/specificat
 | 開発サービス名 | — | get_dev_service_name() が返す名前（DEV_SERVICE_NAME。未設定か空なら dev）。生成物では <開発サービス名>-1..-N へ複製される | — | — | `docs/specifications/compose-profiles.md` |
 | dev のインスタンス | — | 生成物の中で、開発サービス名のサービスをコンテナの数だけ複製した <開発サービス名>-1..-N。dev コンテナはこれから起動する | — | — | `docs/specifications/dev-security-opt.md` |
 | security_opt の種類 | — | security_opt の 1 項目の、最初の = より前の語（= が無ければ最初の : より前、どちらも無ければ項目そのもの）。seccomp・apparmor・no-new-privileges など | — | — | `docs/specifications/dev-security-opt.md` |
+| 状態のボリューム | — | dev のインスタンスごとに作り、/persistent/state に付ける devbase_state_<index>。作り直しでも残すインスタンスごとの状態（NDF の記録）を置く。同じ index の別のプロジェクトとは、中のプロジェクト名のディレクトリで分ける | — | — | `docs/user/container-operations.md` |

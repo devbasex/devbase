@@ -6,7 +6,7 @@
 | --- | --- | ---: | --- |
 | docker の接続先（`docker-context`） | devbase がどの docker daemon を操作するか（docs/specifications/remote-docker-context.md） | 5 | `docs/glossary/docker-context.md` |
 | コマンドの入口（`cli`） | bin/devbase の位置引数の解決とビルドの入口（docs/specifications/cli-argument-resolution.md） | 12 | `docs/glossary/cli.md` |
-| Compose の構成（`compose`） | devbase up が作る compose の生成物とプロファイル（docs/specifications/compose-profiles.md） | 8 | `docs/glossary/compose.md` |
+| Compose の構成（`compose`） | devbase up が作る compose の生成物とプロファイル（docs/specifications/compose-profiles.md） | 9 | `docs/glossary/compose.md` |
 | エディタで開く（`editor`） | up の後に VS Code で dev コンテナを開く（docs/specifications/editor-open.md） | 11 | `docs/glossary/editor.md` |
 | 機密の置き場（`secret`） | 機密の backend・参照・グループ・キャッシュ（docs/specifications/secret-backend.md） | 41 | `docs/glossary/secret.md` |
 | スナップショット（`snapshot`） | ホームのボリュームの世代と系列（docs/specifications/snapshot-series.md） | 11 | `docs/glossary/snapshot.md` |

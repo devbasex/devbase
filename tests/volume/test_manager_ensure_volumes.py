@@ -64,8 +64,12 @@ def test_creates_all_volumes_in_order_when_none_exist(monkeypatch, caplog):
         ("create", "vscode"),
         ("exists", "devbase_work_1"),
         ("create", "devbase_work_1"),
+        ("exists", "devbase_state_1"),
+        ("create", "devbase_state_1"),
         ("exists", "devbase_work_2"),
         ("create", "devbase_work_2"),
+        ("exists", "devbase_state_2"),
+        ("create", "devbase_state_2"),
     ]
     assert _messages(caplog) == [
         "Ensuring volumes for 2 container(s)",
@@ -74,13 +78,16 @@ def test_creates_all_volumes_in_order_when_none_exist(monkeypatch, caplog):
         "  Creating devbase_vscode-server-bin (VS Code Server)...",
         "  Creating vscode (Dev Containers cache)...",
         "  Creating devbase_work_1...",
+        "  Creating devbase_state_1 (instance state)...",
         "  Creating devbase_work_2...",
+        "  Creating devbase_state_2 (instance state)...",
     ]
 
 
 def test_existing_volumes_are_only_checked(monkeypatch, caplog):
     existing = {"devbase_home_ubuntu", "devbase_home_team-b",
-                "devbase_vscode-server-bin", "vscode", "devbase_work_1"}
+                "devbase_vscode-server-bin", "vscode", "devbase_work_1",
+                "devbase_state_1"}
     calls = _fake_docker(monkeypatch, existing=existing)
 
     with caplog.at_level(logging.INFO, logger=manager.logger.name):
@@ -92,6 +99,7 @@ def test_existing_volumes_are_only_checked(monkeypatch, caplog):
         ("exists", "devbase_vscode-server-bin"),
         ("exists", "vscode"),
         ("exists", "devbase_work_1"),
+        ("exists", "devbase_state_1"),
     ]
     assert _messages(caplog) == [
         "Ensuring volumes for 1 container(s)",
@@ -100,6 +108,7 @@ def test_existing_volumes_are_only_checked(monkeypatch, caplog):
         "  devbase_vscode-server-bin (VS Code Server, exists)",
         "  vscode (Dev Containers cache, exists)",
         "  devbase_work_1 (exists)",
+        "  devbase_state_1 (instance state, exists)",
     ]
 
 
@@ -115,7 +124,10 @@ def test_mixed_existing_and_missing(monkeypatch, caplog):
         "devbase_vscode-server-bin",
         "vscode",
         "devbase_work_1",
+        "devbase_state_1",
+        "devbase_state_2",
         "devbase_work_3",
+        "devbase_state_3",
     ]
     assert _messages(caplog) == [
         "Ensuring volumes for 3 container(s)",
@@ -124,8 +136,11 @@ def test_mixed_existing_and_missing(monkeypatch, caplog):
         "  Creating devbase_vscode-server-bin (VS Code Server)...",
         "  Creating vscode (Dev Containers cache)...",
         "  Creating devbase_work_1...",
+        "  Creating devbase_state_1 (instance state)...",
         "  devbase_work_2 (exists)",
+        "  Creating devbase_state_2 (instance state)...",
         "  Creating devbase_work_3...",
+        "  Creating devbase_state_3 (instance state)...",
     ]
 
 
@@ -150,8 +165,11 @@ def test_scale_zero_creates_only_shared_volumes(monkeypatch):
                 "devbase_vscode-server-bin"]),
     ("devbase_work_1", ["devbase_home_ubuntu", "devbase_home_acme",
                         "devbase_vscode-server-bin", "vscode"]),
+    ("devbase_state_1", ["devbase_home_ubuntu", "devbase_home_acme",
+                         "devbase_vscode-server-bin", "vscode", "devbase_work_1"]),
     ("devbase_work_2", ["devbase_home_ubuntu", "devbase_home_acme",
-                        "devbase_vscode-server-bin", "vscode", "devbase_work_1"]),
+                        "devbase_vscode-server-bin", "vscode", "devbase_work_1",
+                        "devbase_state_1"]),
 ])
 def test_failed_creation_raises_and_stops(monkeypatch, failing, created_before):
     calls = _fake_docker(monkeypatch, failing={failing})
@@ -184,4 +202,5 @@ def test_module_function_delegates_with_group(monkeypatch):
         "devbase_vscode-server-bin",
         "vscode",
         "devbase_work_1",
+        "devbase_state_1",
     ]

@@ -14,6 +14,11 @@ logger = get_logger("devbase.volume.manager")
 # 共有ボリューム名のプレフィックス
 SHARED_VOLUME_PREFIX = "devbase_home_"
 WORK_VOLUME_PREFIX = "devbase_work_"
+# dev のインスタンスごとの状態の置き場 (#574)。NDF の記録のように、作り直しで失わず、
+# 同じグループの別のインスタンスとも混ぜない状態を置く
+STATE_VOLUME_PREFIX = "devbase_state_"
+#: 状態のボリュームを付ける先
+STATE_TARGET = "/persistent/state"
 # 全コンテナで共有するホームディレクトリボリューム
 HOME_UBUNTU_VOLUME = "devbase_home_ubuntu"
 #: コンテナの中の利用者 ubuntu のホーム
@@ -225,6 +230,10 @@ class VolumeManager:
         """
         return f"{WORK_VOLUME_PREFIX}{index}"
 
+    def get_state_volume_for_index(self, index: int) -> str:
+        """インスタンスごとの状態のボリューム名 (devbase_state_{index}, #574)"""
+        return get_state_volume_for_index(index)
+
     def get_ai_volume_for_index(self, index: int) -> str:
         """
         Get AI settings volume name for specified index
@@ -248,6 +257,7 @@ class VolumeManager:
         - devbase_home_ubuntu: Shared home directory for all containers
         - devbase_home_{group}: Per-account-group directory (PLAN39)
         - devbase_work_{i}: Project work directory per instance
+        - devbase_state_{i}: Per-instance state such as NDF's records (#574)
         - devbase_vscode-server-bin: VS Code Server の本体, shared by all
           containers (#463)
         - vscode: Dev Containers の共有の置き場, shared by all containers (#507)
@@ -278,6 +288,7 @@ class VolumeManager:
         # Create or verify work volumes for each instance
         for i in range(1, scale + 1):
             self._ensure_volume(self.get_work_volume_for_index(i))
+            self._ensure_volume(self.get_state_volume_for_index(i), "instance state")
 
     def _ensure_volume(self, volume_name: str,
                        label: Optional[str] = None) -> None:
@@ -343,6 +354,11 @@ def get_work_volume_for_index(index: int, project_name: str = None) -> str:
         Work volume name (devbase_work_{index})
     """
     return f"{WORK_VOLUME_PREFIX}{index}"
+
+
+def get_state_volume_for_index(index: int) -> str:
+    """インスタンスごとの状態のボリューム名 (devbase_state_{index}, #574)"""
+    return f"{STATE_VOLUME_PREFIX}{index}"
 
 
 def get_ai_volume_for_index(index: int, project_name: str = None) -> str:

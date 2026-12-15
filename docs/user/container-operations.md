@@ -140,13 +140,14 @@ graph LR
 
 ## ボリューム構造
 
-devbase のコンテナは 4 種類のボリュームを使用します。
+devbase のコンテナは 5 種類のボリュームを使用します。
 
 | ボリューム名 | マウント先 | 共有範囲 | 用途 |
 |-------------|-----------|---------|------|
 | `devbase_home_ubuntu` | `/persistent/ai` | 全コンテナで共有 | 契約やテナントに紐づかない共通資産（`~/.claude/plugins` / `skills` / `commands` / `CLAUDE.md` / `settings.json`、`.codex` / `.serena` / `.kiro`、SSH 鍵、共有ファイル置き場 `share`）|
 | `devbase_home_{group}` | `/persistent/group` | 同じアカウントグループのコンテナで共有 | 企業テナントに紐づくもの（Claude Code の認証と会話ログ、`.gemini`、Kiro CLI の `.local/share/kiro-cli`、gcloud / gws の設定ディレクトリ、Redmine の CLI の `.redmine-cli.yaml`、[作り直しても残るシェルの設定](#作り直しても残るシェルの設定)の置き場所 `.shellrc.d`）|
 | `devbase_work_{index}` | `/work` | 同じ index のコンテナで共有（プロジェクト間も共有） | プロジェクトのソースコード、作業ファイル |
+| `devbase_state_{index}` | `/persistent/state` | 同じ index のコンテナで共有（中はプロジェクトごとに分ける） | 状態のボリューム。インスタンスごとの状態（NDF の記録。`NDF_STATE_HOME` は `/persistent/state/<プロジェクト名>/ndf`）|
 | `devbase_vscode-server-bin` | `/home/ubuntu/.vscode-server/bin` | 全コンテナで共有（プロジェクト・グループを問わず 1 本） | VS Code Server の本体（`bin/<commit>`）だけ。拡張機能・接続トークン・リモート側の設定は持たない |
 
 > **Note:** `devbase_home_ubuntu` は **`/persistent/ai`** にマウントされます（`/home/ubuntu` への直接マウントは廃止）。`/home/ubuntu` 直下はコンテナ層（揮発）で、永続化されるのは entrypoint が `/persistent/ai` / `/persistent/group` 配下へ symlink する設定ファイルのみです。シェル履歴など symlink 対象外のファイルは再生成で失われます。
@@ -257,6 +258,10 @@ VS Code を更新するたびに `bin/` へ新しい版が足されます。コ�
 
 以前のボリュームが残っている間、`devbase up` の最後に名前と消すコマンドが出ます。devbase は
 消しません。下の「使わなくなった VS Code Server ボリュームを消す」の手順で消してください。
+
+dev コンテナのホスト名は、コンテナ名と同じ `<プロジェクト名>-<開発サービス名>-<index>`（例 `myapp-dev-1`）に
+固定されます。作り直してもホスト名と `$NDF_STATE_HOME` の中身が変わらないので、NDF からは同じマシンに見えます。
+`network_mode` に `host` などを書いた dev サービスには、ホスト名を書きません（Docker が退けるため）。
 
 ### ボリュームの永続性
 

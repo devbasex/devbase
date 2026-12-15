@@ -173,3 +173,13 @@ def test_hostname_differs_between_instances(in_tmp_cwd):
 
     assert services["dev-1"].get("hostname")
     assert services["dev-1"].get("hostname") != services["dev-2"].get("hostname")
+
+
+def test_hostname_is_not_written_when_the_dev_shares_the_host_network(in_tmp_cwd):
+    """network_mode: host の dev にはホスト名を書かない (Docker が退けるため)。"""
+    write_compose(in_tmp_cwd, {"dev": {"image": "dev:latest", "network_mode": "host"}})
+
+    compose.generate_scaled_compose(scale=1)
+    service = load_scaled(in_tmp_cwd)["services"]["dev-1"]
+
+    assert "hostname" not in service

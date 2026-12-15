@@ -1168,6 +1168,12 @@
       "context": "secret",
       "meaning": "配る側が ProxyCommand の先頭へ足す AWS_PROFILE・AWS_REGION・AWS_DEFAULT_REGION の指定。コンテナの環境の値に負けないための固定",
       "source": "docs/specifications/ssh-config-distribution.md"
+    },
+    {
+      "term": "状態のボリューム",
+      "context": "compose",
+      "meaning": "dev のインスタンスごとに作り、/persistent/state に付ける devbase_state_<index>。作り直しでも残すインスタンスごとの状態（NDF の記録）を置く。同じ index の別のプロジェクトとは、中のプロジェクト名のディレクトリで分ける",
+      "source": "docs/user/container-operations.md"
     }
   ]
 }
