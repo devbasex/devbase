@@ -38,3 +38,6 @@ gh-payload.json
 issues/internal/
 issues/*.internal.md
 issues/*-handover.md
+
+# テストの生成物 (pytest --junitxml の build/ndf/junit.xml 等)
+/build/

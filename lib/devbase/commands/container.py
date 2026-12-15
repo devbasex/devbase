@@ -1124,6 +1124,21 @@ def _prepare_vscode_server_bin(project_name: str, scale: int, dev_service_name: 
         prepare, "VS Code Server の bin の用意")
 
 
+def _prepare_state_dir(project_name: str, scale: int, dev_service_name: str,
+                       compose_file=None, *, indices=None) -> None:
+    """各 dev コンテナの ``/persistent/state`` を開発ユーザーが書ける形にする (#574)。
+
+    インスタンスごとの状態のボリュームは空のとき root の所有で付き、NDF が
+    ``$NDF_STATE_HOME`` を作れない (詳細は :mod:`devbase.volume.state`)。
+    ``indices`` を渡すとその番号にだけ行う。渡さなければ 1 から ``scale``。
+    """
+    from devbase.volume import state
+
+    _for_each_dev_container(
+        project_name, scale, dev_service_name, compose_file, indices,
+        state.prepare_state_dir, "状態の置き場の用意")
+
+
 def _report_legacy_vscode_volumes() -> None:
     """旧形式の VS Code Server ボリュームが残っていれば、名前と消し方を案内する (#463)。
 
@@ -1472,6 +1487,11 @@ def _run_post_start(deployment: _ComposeDeployment, indices, config,
     _prepare_vscode_server_bin(deployment.project_name, deployment.scale,
                                deployment.dev_service_name,
                                compose_file=deployment.compose_file, indices=indices)
+
+    # インスタンスごとの状態のボリュームを開発ユーザーが書ける形にする (#574)。
+    _prepare_state_dir(deployment.project_name, deployment.scale,
+                       deployment.dev_service_name,
+                       compose_file=deployment.compose_file, indices=indices)
 
     # VS Code のウィンドウタイトルをコンテナ名始まりに固定する
     # (自動オープンの有無に関わらず、手動アタッチにも効かせるため)。
