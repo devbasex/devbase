@@ -94,6 +94,16 @@
     },
     "verify": null
   },
+  "workflow": {
+    "regenerate": [
+      {
+        "paths": [
+          "uv.lock"
+        ],
+        "command": "uv lock"
+      }
+    ]
+  },
   "analysis": {
     "written": {
       "ci": "82692916cec70d18107b71d940a16750e451a76dc627015e82b8a3491027deca",

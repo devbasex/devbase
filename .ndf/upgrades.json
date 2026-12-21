@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "items": {
+    "branch-strategy": {
+      "state": "done",
+      "ndf_version": "12.5.0"
+    },
+    "glossary": {
+      "state": "done",
+      "ndf_version": "12.5.0"
+    },
+    "mvv": {
+      "state": "done",
+      "ndf_version": "12.5.0"
+    },
+    "old-keys": {
+      "state": "done",
+      "ndf_version": "12.5.0"
+    },
+    "project-tests": {
+      "state": "done",
+      "ndf_version": "12.5.0"
+    },
+    "regenerate": {
+      "state": "done",
+      "ndf_version": "12.5.0"
+    },
+    "worktree-deps": {
+      "state": "declined",
+      "reason": "worktree で要る依存は uv.lock から作る .venv だけで、NDF が worktree を作った直後に uv sync --frozen で用意する。テストのコマンドは extras を使わず既定の dev グループで足り、.env などの追跡しないファイルにも頼らないため、deps に書くものが無い",
+      "ndf_version": "12.5.0"
+    }
+  }
+}
