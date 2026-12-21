@@ -859,3 +859,72 @@ def test_unreadable_compose_aborts_the_decrypt(two_projects, monkeypatch):
     # 暗号文はそのまま。平文も書かれていない
     assert age_files(root) == ['api.env.age', 'global.env.age', 'web.env.age']
     assert plaintext_files(root) == []
+
+
+# ---------------------------------------------------------------------------
+# 現状固定: --dry-run が出すコンテナ構成の差分 (#577)
+#
+# NOTE: 現状固定。期待値は仕様からではなく、#577 のリファクタリングの前のコードの出力から取った。
+#       cmd_env_encrypt と cmd_env_decrypt は、コンテナ構成の変更を同じ形で表示する。
+#       表示をまとめても、両方の出力が 1 文字も変わらないことを確かめる。
+# ---------------------------------------------------------------------------
+
+ENCRYPT_DIFF = (
+    '\n'
+    '=== コンテナ構成の変更 ===\n'
+    '\n'
+    '--- <root>/projects/web/compose.yml\n'
+    '--- <root>/projects/web/compose.yml (現在)\n'
+    '+++ <root>/projects/web/compose.yml (変更後)\n'
+    '@@ -2,6 +2,6 @@\n'
+    '   dev:\n'
+    '     image: alpine\n'
+    '     env_file:\n'
+    '-      - ${DEVBASE_ROOT}/.env\n'
+    '+      # devbase(PLAN35) 機密は環境変数で注入: - ${DEVBASE_ROOT}/.env\n'
+    '       - env\n'
+    '-      - .env\n'
+    '+      # devbase(PLAN35) 機密は環境変数で注入: - .env\n'
+)
+
+DECRYPT_DIFF = (
+    '\n'
+    '=== コンテナ構成の変更 ===\n'
+    '\n'
+    '--- <root>/projects/web/compose.yml\n'
+    '--- <root>/projects/web/compose.yml (現在)\n'
+    '+++ <root>/projects/web/compose.yml (変更後)\n'
+    '@@ -2,6 +2,6 @@\n'
+    '   dev:\n'
+    '     image: alpine\n'
+    '     env_file:\n'
+    '-      # devbase(PLAN35) 機密は環境変数で注入: - ${DEVBASE_ROOT}/.env\n'
+    '+      - ${DEVBASE_ROOT}/.env\n'
+    '       - env\n'
+    '-      # devbase(PLAN35) 機密は環境変数で注入: - .env\n'
+    '+      - .env\n'
+)
+
+
+def _compose_diff_section(out, root):
+    start = out.index('\n=== コンテナ構成の変更 ===')
+    end = out.index('\n(--dry-run のため変更していません)')
+    return out[start:end].replace(str(root), '<root>')
+
+
+def test_encrypt_dry_run_prints_the_compose_diff_as_before(with_key, capsys):
+    seed_plaintext(with_key)
+
+    assert env_migrate.cmd_env_encrypt(with_key, dry_run=True) == 0
+
+    assert _compose_diff_section(capsys.readouterr().out, with_key) == ENCRYPT_DIFF
+
+
+def test_decrypt_dry_run_prints_the_compose_diff_as_before(with_key, capsys):
+    seed_plaintext(with_key)
+    env_migrate.cmd_env_encrypt(with_key, assume_yes=True)
+    capsys.readouterr()
+
+    assert env_migrate.cmd_env_decrypt(with_key, dry_run=True) == 0
+
+    assert _compose_diff_section(capsys.readouterr().out, with_key) == DECRYPT_DIFF
