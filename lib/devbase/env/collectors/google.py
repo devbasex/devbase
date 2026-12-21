@@ -104,6 +104,37 @@ def _warn_for_chosen(chosen: List[str], found: CredentialFiles) -> None:
             )
 
 
+def _collect_without_candidates(env_file: EnvFile) -> None:
+    """``~/gcp-credentials/`` に鍵が無いとき、既定のプロファイルの鍵を手入力で尋ねる"""
+    existing = env_file.get(keys.gcp_credentials_key("default"))
+    has_key = bool(existing)
+    if existing:
+        logger.info("%s: 設定済み", keys.gcp_credentials_key("default"))
+    else:
+        creds_path_str = safe_input("credentialファイルのパス (空でスキップ): ")
+        if creds_path_str:
+            creds_path = Path(creds_path_str).expanduser()
+            if creds_path.exists():
+                _register_profile(env_file, 'default', creds_path)
+                has_key = True
+            else:
+                logger.error("ファイルが見つかりません: %s", creds_path)
+    _collect_common_settings(env_file, has_key=has_key)
+
+
+def _choose_credentials(names: List[str], project_ids: Dict[str, Optional[str]],
+                        host: HostImport) -> List[str]:
+    """取り込む鍵の名前を、取り込みの方針に従って決める (「尋ねる」なら選ばせる)"""
+    if host.importing:
+        print(f"\n検出されたcredential ({len(names)}件):")
+        print('\n'.join(f"  - {name} (project: {project_ids[name]})" for name in names))
+        return names
+    labels = [f"{name} (project: {project_ids[name] or 'N/A'})" for name in names]
+    selection = host.choose(STEP, f"ホストで見つけた GCP の鍵 ({len(names)}件):", labels,
+                            "例: 1,2 / all で全部 / 空で取り込まない")
+    return [names[i] for i in selection.indexes]
+
+
 def collect_google_credentials(env_file: EnvFile, *, host: HostImport) -> None:
     """Google Cloud認証情報を対話的に収集する（複数プロファイル対応）
 
@@ -115,33 +146,11 @@ def collect_google_credentials(env_file: EnvFile, *, host: HostImport) -> None:
     found = find_credential_files()
 
     if not found.files:
-        existing = env_file.get(keys.gcp_credentials_key("default"))
-        has_key = bool(existing)
-        if existing:
-            logger.info("%s: 設定済み", keys.gcp_credentials_key("default"))
-        else:
-            creds_path_str = safe_input("credentialファイルのパス (空でスキップ): ")
-            if creds_path_str:
-                creds_path = Path(creds_path_str).expanduser()
-                if creds_path.exists():
-                    _register_profile(env_file, 'default', creds_path)
-                    has_key = True
-                else:
-                    logger.error("ファイルが見つかりません: %s", creds_path)
-        _collect_common_settings(env_file, has_key=has_key)
+        _collect_without_candidates(env_file)
         return
 
-    names = list(found.files)
     project_ids = {name: _extract_project_id(path) for name, path in found.files.items()}
-    if host.importing:
-        print(f"\n検出されたcredential ({len(names)}件):")
-        print('\n'.join(f"  - {name} (project: {project_ids[name]})" for name in names))
-        chosen = names
-    else:
-        labels = [f"{name} (project: {project_ids[name] or 'N/A'})" for name in names]
-        selection = host.choose(STEP, f"ホストで見つけた GCP の鍵 ({len(names)}件):", labels,
-                                "例: 1,2 / all で全部 / 空で取り込まない")
-        chosen = [names[i] for i in selection.indexes]
+    chosen = _choose_credentials(list(found.files), project_ids, host)
     if not chosen:
         # 前提 5: 鍵を 1 つも取り込まなければ、共通設定も書かない
         host.declined(STEP)
