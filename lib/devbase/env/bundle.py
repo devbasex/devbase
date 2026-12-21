@@ -179,32 +179,7 @@ def _validate_manifest(manifest: Dict, members: Dict[str, bytes]) -> None:
 
     manifest_paths: set = set()
     for entry in files:
-        if not isinstance(entry, dict):
-            raise BundleError(f"manifest.files の要素が dict ではありません: {type(entry).__name__}")
-        path = entry.get('path')
-        expected = entry.get('sha256')
-        if not isinstance(path, str) or not path:
-            raise BundleError(f"manifest.files の path が不正です: {path!r}")
-        if path in manifest_paths:
-            # 重複 path は origin/metadata の解釈が曖昧になるため拒否する
-            raise BundleError(f"manifest.files に同じ path が重複しています: {path}")
-        if not isinstance(expected, str) or len(expected) != 64 or not all(
-            c in '0123456789abcdef' for c in expected.lower()
-        ):
-            raise BundleError(
-                f"manifest.files の sha256 が不正です (path={path}): "
-                f"64文字の16進文字列が必要です"
-            )
-        expected = expected.lower()
-        if path not in members:
-            raise BundleError(f"manifest に記載されたファイルが見つかりません: {path}")
-        actual = _sha256(members[path])
-        if expected != actual:
-            raise BundleError(
-                f"sha256 が一致しません (path={path}, expected={expected[:12]}..., "
-                f"actual={actual[:12]}...)"
-            )
-        manifest_paths.add(path)
+        manifest_paths.add(_validate_file_entry(entry, members, manifest_paths))
 
     # tar 内のファイルセットと manifest のファイルセットの完全一致を検証する。
     # manifest に記載のないファイルが tar に混入していても検知できるようにする
@@ -215,6 +190,36 @@ def _validate_manifest(manifest: Dict, members: Dict[str, bytes]) -> None:
             "manifest に記載のないファイルがバンドルに含まれています: "
             + ", ".join(unknown)
         )
+
+
+def _validate_file_entry(entry, members: Dict[str, bytes], seen: set) -> str:
+    """manifest.files の 1 要素を検証し、その path を返す。``seen`` は検証済みの path"""
+    if not isinstance(entry, dict):
+        raise BundleError(f"manifest.files の要素が dict ではありません: {type(entry).__name__}")
+    path = entry.get('path')
+    expected = entry.get('sha256')
+    if not isinstance(path, str) or not path:
+        raise BundleError(f"manifest.files の path が不正です: {path!r}")
+    if path in seen:
+        # 重複 path は origin/metadata の解釈が曖昧になるため拒否する
+        raise BundleError(f"manifest.files に同じ path が重複しています: {path}")
+    if not isinstance(expected, str) or len(expected) != 64 or not all(
+        c in '0123456789abcdef' for c in expected.lower()
+    ):
+        raise BundleError(
+            f"manifest.files の sha256 が不正です (path={path}): "
+            f"64文字の16進文字列が必要です"
+        )
+    expected = expected.lower()
+    if path not in members:
+        raise BundleError(f"manifest に記載されたファイルが見つかりません: {path}")
+    actual = _sha256(members[path])
+    if expected != actual:
+        raise BundleError(
+            f"sha256 が一致しません (path={path}, expected={expected[:12]}..., "
+            f"actual={actual[:12]}...)"
+        )
+    return path
 
 
 def _origin(path, devbase_root) -> str:
