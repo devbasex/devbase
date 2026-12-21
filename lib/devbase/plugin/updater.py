@@ -228,6 +228,32 @@ def _update_repo_plugins(
     return errors
 
 
+def _plugin_clone(registry: PluginRegistry, plugin: InstalledPlugin) -> tuple[str, Path]:
+    """プラグインの取得元のリポジトリの URL と、手元の clone の場所を返す。
+
+    取得元・リポジトリの登録・clone のどれかが無ければ、更新の失敗として積む文言で PluginError を出す。
+    """
+    if not plugin.source:
+        raise PluginError(
+            f"Plugin '{plugin.name}' has no source URL recorded. "
+            "Use 'devbase plugin install <repo>:<name>' to reinstall."
+        )
+
+    repo_reg = registry.get_repository_by_url(plugin.source)
+    if not repo_reg or not repo_reg.local_path:
+        raise PluginError(
+            f"Plugin '{plugin.name}': repository not found or has no local clone. "
+            "Use 'devbase plugin repo add' to re-register."
+        )
+
+    clone_dir = registry.devbase_root / repo_reg.local_path
+    if not clone_dir.is_dir():
+        raise PluginError(
+            f"Plugin '{plugin.name}': clone directory not found: {clone_dir}"
+        )
+    return repo_reg.url, clone_dir
+
+
 def update_plugin(registry: PluginRegistry, name: Optional[str] = None) -> None:
     """Update a plugin (or all if name is None) via git pull.
 
@@ -260,46 +286,31 @@ def update_plugin(registry: PluginRegistry, name: Optional[str] = None) -> None:
             logger.info("Skip: '%s' is locally linked (update manually)", plugin.name)
             continue
 
-        if not plugin.source:
-            errors.append(
-                f"Plugin '{plugin.name}' has no source URL recorded. "
-                "Use 'devbase plugin install <repo>:<name>' to reinstall."
-            )
+        try:
+            repo_url, clone_dir = _plugin_clone(registry, plugin)
+        except PluginError as e:
+            errors.append(str(e))
             continue
 
-        repo_reg = registry.get_repository_by_url(plugin.source)
-        if not repo_reg or not repo_reg.local_path:
-            errors.append(
-                f"Plugin '{plugin.name}': repository not found or has no local clone. "
-                "Use 'devbase plugin repo add' to re-register."
-            )
-            continue
-
-        clone_dir = registry.devbase_root / repo_reg.local_path
-        if not clone_dir.is_dir():
-            errors.append(
-                f"Plugin '{plugin.name}': clone directory not found: {clone_dir}"
-            )
-            continue
-
-        if repo_reg.url not in updated_repos:
-            logger.info("Updating '%s' via git pull in %s...", plugin.name, clone_dir)
-            try:
-                _git_pull(clone_dir)
-            except PluginError as e:
-                errors.append(str(e))
-                continue
-            updated_repos.add(repo_reg.url)
-
-            # After pull, update ALL installed plugins from this repo
-            # (not just the named target) so metadata stays in sync.
-            repo_errors = _update_repo_plugins(
-                registry, repo_reg.url, clone_dir,
-                pre_pull_projects=_pre_pull_projects,
-            )
-            errors.extend(repo_errors)
-        else:
+        if repo_url in updated_repos:
             logger.info("Skip: '%s' (repo already pulled and refreshed)", plugin.name)
+            continue
+
+        logger.info("Updating '%s' via git pull in %s...", plugin.name, clone_dir)
+        try:
+            _git_pull(clone_dir)
+        except PluginError as e:
+            errors.append(str(e))
+            continue
+        updated_repos.add(repo_url)
+
+        # After pull, update ALL installed plugins from this repo
+        # (not just the named target) so metadata stays in sync.
+        repo_errors = _update_repo_plugins(
+            registry, repo_url, clone_dir,
+            pre_pull_projects=_pre_pull_projects,
+        )
+        errors.extend(repo_errors)
 
     sync_projects(registry)
 
