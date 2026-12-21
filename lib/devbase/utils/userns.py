@@ -466,22 +466,47 @@ def apply(paths: Optional[HostPaths] = None, runner: Optional[Runner] = None,
     paths, runner = _defaults(paths, runner)
     report = Report(emit=emit)
     value, reason = _read_runtime(paths)
+    host_value = _apply_on_host(paths, runner, report, value, reason)
+    return _finish_with_container(report, host_value, runner)
 
+
+def _apply_on_host(paths: HostPaths, runner: Runner, report: Report,
+                   value: Optional[int], reason: str) -> Optional[int]:
+    """ホストの値を 0 にする。コンテナの行の判定に使うホストの値を返す"""
     if value is None:
         report.add(_host_line(value, reason, None, None) + '。変えない')
-        return _finish_with_container(report, value, runner)
+        return value
     if in_container(paths):
         report.add('コンテナの中で動いているので、ホストの設定は変えない。'
                    'ホストで devbase userns apply を打つ')
-        return _finish_with_container(report, value, runner)
+        return value
 
     cfg, cfg_path = config_value(paths)
     exists, marked, content = _devbase_file_state(paths)
-    devbase_writes_zero = exists and _file_value(paths.devbase_file) == 0
+    if _report_already_zero(paths, value, cfg, cfg_path, exists, report):
+        return value
 
+    if exists and not marked:
+        report.ok = False
+        report.warn(f'{paths.devbase_file} は devbase のファイルではない（1 行目に {MARKER} が無い）'
+                    'ので書き換えない。直すか消してから devbase userns apply を打つ')
+        return value
+
+    _explain(paths, value, cfg, report)
+    prefix = _privilege_prefix(paths, runner, report)
+    if prefix is None:
+        return value
+    after = _install_and_load(paths, runner, prefix, content if exists else None, report)
+    return value if after is None else after
+
+
+def _report_already_zero(paths: HostPaths, value: int, cfg: Optional[int],
+                         cfg_path: Optional[Path], exists: bool, report: Report) -> bool:
+    """ホストが既に 0 なら、その旨を書いて True を返す"""
     if value == 0 and cfg == 0:
         report.add(f'ホストの {KEY} は既に 0（設定ファイルの上でも 0: {cfg_path}）')
-        return _finish_with_container(report, value, runner)
+        return True
+    devbase_writes_zero = exists and _file_value(paths.devbase_file) == 0
     if value == 0 and devbase_writes_zero:
         report.add(f'ホストの {KEY} は既に 0（{paths.devbase_file} が 0 を書く）')
         overrides = later_overrides(paths)
@@ -489,33 +514,33 @@ def apply(paths: Optional[HostPaths] = None, runner: Optional[Runner] = None,
             _warn_overrides(overrides, report)
         elif cfg_path is not None:
             report.warn(f'設定ファイルの上では {cfg}（{cfg_path}）なので、再起動の後に {cfg} へ戻る')
-        return _finish_with_container(report, value, runner)
+        return True
+    return False
 
-    if exists and not marked:
-        report.ok = False
-        report.warn(f'{paths.devbase_file} は devbase のファイルではない（1 行目に {MARKER} が無い）'
-                    'ので書き換えない。直すか消してから devbase userns apply を打つ')
-        return _finish_with_container(report, value, runner)
 
-    _explain(paths, value, cfg, report)
+def _privilege_prefix(paths: HostPaths, runner: Runner, report: Report) -> Optional[List[str]]:
+    """書き込みに使うコマンドの前置き。権限が得られなければ手順を書いて None を返す"""
     priv = choose_privilege(paths, runner)
     if priv is Privilege.NONE:
         report.ok = False
         report.warn('root でなく、パスワード無しの sudo も端末も無いので、変えなかった')
         _manual_apply(paths, report)
-        return _finish_with_container(report, value, runner)
+        return None
     if priv is Privilege.SUDO_PROMPT and not _ask_sudo(runner, report):
         report.ok = False
         _manual_apply(paths, report)
-        return _finish_with_container(report, value, runner)
+        return None
+    return _prefix(priv)
 
-    prefix = _prefix(priv)
-    backup = content if exists else None
+
+def _install_and_load(paths: HostPaths, runner: Runner, prefix: List[str],
+                      backup: Optional[str], report: Report) -> Optional[int]:
+    """devbase のファイルを置いて読み込ませる。読み込んだ後の値を返し、失敗なら None"""
     proc = _install(runner, prefix, FILE_CONTENT, paths.devbase_file)
     if proc.returncode != 0:
         report.ok = False
         report.warn(f'{paths.devbase_file} を書けなかった: {_first_line(proc.stderr)}')
-        return _finish_with_container(report, value, runner)
+        return None
 
     proc = _run(runner, prefix + ['sysctl', '-p', str(paths.devbase_file)])
     after, _ = _read_runtime(paths)
@@ -525,7 +550,7 @@ def apply(paths: Optional[HostPaths] = None, runner: Optional[Runner] = None,
                else f'sysctl -p の後も値が {after}')
         report.warn(why)
         _rollback(runner, prefix, paths, backup, report)
-        return _finish_with_container(report, value, runner)
+        return None
 
     report.changed = True
     report.add(f'ホストの {KEY} を 0 にした（{paths.devbase_file}）')
@@ -534,7 +559,7 @@ def apply(paths: Optional[HostPaths] = None, runner: Optional[Runner] = None,
         _warn_overrides(overrides, report)
     else:
         report.add('再起動の後も 0 のまま')
-    return _finish_with_container(report, after, runner)
+    return after
 
 
 def _manual_revert(paths: HostPaths, restore: Optional[int], report: Report) -> None:
