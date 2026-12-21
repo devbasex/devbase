@@ -219,6 +219,15 @@ def _reject_user_ref(backend_name: str, ref: SecretRef) -> None:
             f"({ref.label()})。個人単位の機密を置くにはサーバ backend を設定してください")
 
 
+def _write_team_file(path: Path, data: bytes) -> Path:
+    """ファイル backend の ``save_bytes`` の共通部分。atomic に差し替え、失敗は SecretStoreError で返す。"""
+    try:
+        _io_common.write_secure_bytes_atomic(path, data)
+    except OSError as e:
+        raise SecretStoreError(f"書き込みに失敗しました ({path}): {e}") from e
+    return path
+
+
 def _remove_team_file(backend: SecretBackend, ref: SecretRef) -> bool:
     """ファイル backend の ``remove`` の共通部分。消したら True。
 
@@ -270,14 +279,10 @@ class PlaintextBackend:
         _reject_user_ref(self.name, ref)
         path = self.path(ref)
         warn_unusable_project_name(ref)
-        try:
-            # 平文とはいえ機密の入れ物なので、暗号化側と同じく atomic に差し替える。
-            # 直接 O_TRUNC すると書き込み途中の失敗で旧値も新値も失った空ファイルが
-            # 残り、その状態で暗号化すると中身の無い機密を保存してしまう。
-            _io_common.write_secure_bytes_atomic(path, data)
-        except OSError as e:
-            raise SecretStoreError(f"書き込みに失敗しました ({path}): {e}") from e
-        return path
+        # 平文とはいえ機密の入れ物なので、暗号化側と同じく atomic に差し替える。
+        # 直接 O_TRUNC すると書き込み途中の失敗で旧値も新値も失った空ファイルが
+        # 残り、その状態で暗号化すると中身の無い機密を保存してしまう。
+        return _write_team_file(path, data)
 
     def load(self, ref: SecretRef) -> Dict[str, str]:
         try:
@@ -386,14 +391,10 @@ class AgeBackend:
         path = self.path(ref)
         warn_unusable_project_name(ref)
         blob = self.encrypt_bytes(data)
-        try:
-            # 暗号文は失うと復旧不能なので、既存ファイルを直接 O_TRUNC せず
-            # 一時ファイル → fsync → os.replace で差し替える。ディスク枯渇や中断が
-            # 起きても旧 ciphertext はそのまま残り、書きかけの一時ファイルも消える。
-            _io_common.write_secure_bytes_atomic(path, blob)
-        except OSError as e:
-            raise SecretStoreError(f"書き込みに失敗しました ({path}): {e}") from e
-        return path
+        # 暗号文は失うと復旧不能なので、既存ファイルを直接 O_TRUNC せず
+        # 一時ファイル → fsync → os.replace で差し替える。ディスク枯渇や中断が
+        # 起きても旧 ciphertext はそのまま残り、書きかけの一時ファイルも消える。
+        return _write_team_file(path, blob)
 
     def load(self, ref: SecretRef) -> Dict[str, str]:
         try:
