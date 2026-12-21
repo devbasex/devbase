@@ -691,6 +691,48 @@ class TestSyncProjects:
         count = sync_projects(registry, verbose=True)
         assert count == 0
 
+    def test_verbose_logs_as_before(self, registry, devbase_root, caplog):
+        """現状固定 (#577): sync_projects を分ける前の、詳細表示のログの文言と順序。
+
+        NOTE: 現状固定。期待値は仕様からではなく、#577 のリファクタリングの前のコードの出力から取った。
+        """
+        url1 = "https://github.com/orgA/repo1.git"
+        url2 = "https://github.com/orgB/repo2.git"
+        _make_repo_dir(devbase_root, "orgA/repo1", [
+            {"name": "p1", "path": "p1", "projects": ["shared", "existing", "solo"], "priority": 10},
+        ])
+        _make_repo_dir(devbase_root, "orgB/repo2", [
+            {"name": "p2", "path": "p2", "projects": ["shared"], "priority": 0},
+        ])
+        _register_repo(registry, "orgA/repo1", url1, [{"name": "p1", "path": "p1"}])
+        _register_repo(registry, "orgB/repo2", url2, [{"name": "p2", "path": "p2"}])
+        registry.add(InstalledPlugin(
+            name="p1", version="1.0.0", source=url1,
+            installed_at=registry.now_iso(),
+            path="repos/github.com--orgA--repo1/p1",
+        ))
+        registry.add(InstalledPlugin(
+            name="p2", version="1.0.0", source=url2,
+            installed_at=registry.now_iso(),
+            path="repos/github.com--orgB--repo2/p2",
+        ))
+        (devbase_root / "projects" / "existing").mkdir()
+        (devbase_root / "projects" / "stale").symlink_to("nowhere")
+        caplog.set_level(logging.INFO, logger="devbase.plugin.syncer")
+
+        count = sync_projects(registry, verbose=True)
+
+        assert count == 3
+        assert [r.getMessage() for r in caplog.records if r.name == "devbase.plugin.syncer"] == [
+            "  Skip: existing (real directory exists)",
+            "Project 'shared' exists in multiple plugins — using 'p1' (priority: 10)",
+            "  Also available as: projects/shared.github.com--orgB--repo2",
+            "Synced 3 project(s) from 2 plugin(s)",
+        ]
+        assert sorted(p.name for p in (devbase_root / "projects").iterdir()) == [
+            "existing", "shared", "shared.github.com--orgB--repo2", "solo",
+        ]
+
     def test_link_plugin_collision_uses_source_basename(self, registry, devbase_root):
         """--link plugin と repos/ plugin の衝突時に .<source-basename> suffix"""
         url = "https://github.com/orgA/repo1.git"
