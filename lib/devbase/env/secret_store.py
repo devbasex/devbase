@@ -219,6 +219,24 @@ def _reject_user_ref(backend_name: str, ref: SecretRef) -> None:
             f"({ref.label()})。個人単位の機密を置くにはサーバ backend を設定してください")
 
 
+def _remove_team_file(backend: SecretBackend, ref: SecretRef) -> bool:
+    """ファイル backend の ``remove`` の共通部分。消したら True。
+
+    個人単位の参照は持たない。``backend.path()`` はチーム単位のファイルを指すため、
+    ここで止めないとチームの機密を消してしまう。
+    """
+    if ref.is_user:
+        return False
+    path = backend.path(ref)
+    if not path.exists():
+        return False
+    try:
+        path.unlink()
+    except OSError as e:
+        raise SecretStoreError(f"削除に失敗しました ({path}): {e}") from e
+    return True
+
+
 class PlaintextBackend:
     """従来どおり平文の ``.env`` を読み書きする"""
 
@@ -279,18 +297,7 @@ class PlaintextBackend:
         return self.save_bytes(ref, EnvFile.dump_bytes(data))
 
     def remove(self, ref: SecretRef) -> bool:
-        # 個人単位の参照は持たない。path() はチーム単位のファイルを指すため、
-        # ここで止めないとチームの機密を消してしまう。
-        if ref.is_user:
-            return False
-        path = self.path(ref)
-        if not path.exists():
-            return False
-        try:
-            path.unlink()
-        except OSError as e:
-            raise SecretStoreError(f"削除に失敗しました ({path}): {e}") from e
-        return True
+        return _remove_team_file(self, ref)
 
 
 class AgeBackend:
@@ -410,16 +417,7 @@ class AgeBackend:
         return self.save_bytes(ref, EnvFile.dump_bytes(data))
 
     def remove(self, ref: SecretRef) -> bool:
-        if ref.is_user:
-            return False
-        path = self.path(ref)
-        if not path.exists():
-            return False
-        try:
-            path.unlink()
-        except OSError as e:
-            raise SecretStoreError(f"削除に失敗しました ({path}): {e}") from e
-        return True
+        return _remove_team_file(self, ref)
 
 
 class SecretStore:
