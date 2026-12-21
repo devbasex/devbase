@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, Optional, Sequence
 from urllib.parse import urlsplit
 
 import yaml
@@ -502,7 +502,3 @@ def save(devbase_root: Path, config: BackendConfig) -> Path:
     except OSError as e:
         raise BackendConfigError(f"{path} へ書き込めませんでした: {e}") from e
     return path
-
-
-def available_names() -> List[str]:
-    return list(BACKEND_NAMES)

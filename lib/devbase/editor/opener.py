@@ -17,7 +17,7 @@
      (クラッシュ・強制終了・OS 再起動などで後始末されなかった)
 
   2 の状態で ``code`` を叩くと ``ECONNREFUSED`` で失敗する。よって
-  :func:`_ipc_socket_alive` では **実際に connect して**生死を判定してから
+  :func:`resolve_ipc_socket` では **実際に connect して**生死を判定してから
   ``in_vscode`` を立てる。
 - コンテナ attach URI は ``{"containerName":"/<実コンテナ名>"}`` を hex 化した
   authority を持つ (:func:`build_attach_uri`)。
@@ -125,33 +125,6 @@ _IPC_CONNECT_TIMEOUT = 0.5
 # tmux show-environment の待ち時間上限 (秒)。ローカルの tmux サーバーへの
 # 問い合わせなので即答するが、応答が無いときに up を止めないよう上限を置く。
 _TMUX_TIMEOUT = 2.0
-
-
-def _ipc_socket_alive(environ) -> bool:
-    """``VSCODE_IPC_HOOK_CLI`` が **応答するソケット** を指しているか。
-
-    「変数が設定されているか」だけでは不十分で、**ファイルの実在確認でも足りない**。
-    VS Code はウィンドウごとに ``$TMPDIR/vscode-ipc-<uuid>.sock`` を作るが、変数が
-    古いまま残る状況が日常的に起きる:
-
-    - tmux / screen: サーバーがセッション作成時の環境変数を保持し続けるため、
-      同じセッションに再アタッチした端末は死んだソケットのパスを引き継ぐ
-      (``update-environment`` に ``VSCODE_IPC_HOOK_CLI`` を足すと緩和できる)
-    - VS Code ウィンドウのリロード後に残った古いシェル
-    - ``nohup`` / デーモン化して生き残ったプロセス
-
-    このときソケットの死に方は 2 通りある:
-
-    1. **ファイルごと消えている** — ウィンドウを正常に閉じると VS Code が削除する
-    2. **ファイルは残っているが listen していない** — クラッシュ・強制終了・OS 再起動
-       などで後始末されなかった場合。``$TMPDIR`` に孤児ソケットとして溜まる
-
-    2 を ``in_vscode=True`` と誤判定すると :func:`decide_action` が ``launch`` を選び、
-    ``code`` が ``ECONNREFUSED`` で失敗する。実在確認では 1 しか弾けないため、
-    **実際に connect して**判定する。False に倒せば SSH 経路なら ``print_command`` へ
-    degrade して、ユーザが手元で実行できるコマンドを提示できる。
-    """
-    return _socket_connectable(environ.get("VSCODE_IPC_HOOK_CLI"))
 
 
 def _socket_connectable(sock: Optional[str]) -> bool:
@@ -586,11 +559,6 @@ def _detect_ssh_host_from_dirs(server_dirs) -> Optional[str]:
         if match:
             return match.group(1)
     return None
-
-
-def _detect_ssh_host_from_vscode(vscode_server_dir: str) -> Optional[str]:
-    """単一サーバーディレクトリ版 (:func:`_detect_ssh_host_from_dirs` の薄ラッパ)。"""
-    return _detect_ssh_host_from_dirs([vscode_server_dir])
 
 
 def resolve_editor_ssh_host(environ=None,
