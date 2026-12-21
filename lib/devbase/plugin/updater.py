@@ -45,13 +45,7 @@ def _migrate_removed_plugin(
             If provided, used instead of reading the (now-updated) working tree
             so that renamed/moved plugin directories are still detected.
     """
-    if pre_pull_projects is not None:
-        old_projects = pre_pull_projects
-    else:
-        old_plugin_dir = registry.devbase_root / plugin.path
-        old_projects = set()
-        if old_plugin_dir.is_dir():
-            old_projects = set(discover_projects(old_plugin_dir))
+    old_projects = _old_plugin_projects(registry, plugin, pre_pull_projects)
 
     if not old_projects:
         logger.info("  Plugin '%s' has no projects — removing", plugin.name)
@@ -60,14 +54,7 @@ def _migrate_removed_plugin(
 
     project_to_plugin = _discover_source_projects(clone_dir, reg_info)
 
-    replacement_plugins: dict[str, list[str]] = {}
-    unmapped_projects: list[str] = []
-    for proj in sorted(old_projects):
-        new_plugin = project_to_plugin.get(proj)
-        if new_plugin:
-            replacement_plugins.setdefault(new_plugin, []).append(proj)
-        else:
-            unmapped_projects.append(proj)
+    replacement_plugins, unmapped_projects = _group_by_new_plugin(old_projects, project_to_plugin)
 
     if not replacement_plugins:
         logger.error("No replacement found for plugin '%s' projects", plugin.name)
@@ -83,10 +70,52 @@ def _migrate_removed_plugin(
 
     registry.remove(plugin.name)
 
+    _register_replacements(registry, plugin, clone_dir, reg_info, sorted(replacement_plugins))
+    return True
+
+
+def _old_plugin_projects(
+    registry: PluginRegistry,
+    plugin: InstalledPlugin,
+    pre_pull_projects: Optional[set[str]],
+) -> set[str]:
+    """移行元のプラグインが持っていたプロジェクト名 (pull の前に控えたものがあればそれ)"""
+    if pre_pull_projects is not None:
+        return pre_pull_projects
+    old_plugin_dir = registry.devbase_root / plugin.path
+    if old_plugin_dir.is_dir():
+        return set(discover_projects(old_plugin_dir))
+    return set()
+
+
+def _group_by_new_plugin(
+    old_projects: set[str],
+    project_to_plugin: dict[str, str],
+) -> tuple[dict[str, list[str]], list[str]]:
+    """プロジェクトを移行先のプラグインごとに分ける。移行先が無いものは 2 つ目に返す"""
+    replacement_plugins: dict[str, list[str]] = {}
+    unmapped_projects: list[str] = []
+    for proj in sorted(old_projects):
+        new_plugin = project_to_plugin.get(proj)
+        if new_plugin:
+            replacement_plugins.setdefault(new_plugin, []).append(proj)
+        else:
+            unmapped_projects.append(proj)
+    return replacement_plugins, unmapped_projects
+
+
+def _register_replacements(
+    registry: PluginRegistry,
+    plugin: InstalledPlugin,
+    clone_dir: Path,
+    reg_info: RegistryInfo,
+    new_names: list[str],
+) -> None:
+    """移行先のプラグインを登録する (既に入っているものは飛ばす)"""
     repo_reg = registry.get_repository_by_url(plugin.source)
     repo_local_path = repo_reg.local_path if repo_reg else ""
 
-    for new_name in sorted(replacement_plugins):
+    for new_name in new_names:
         if registry.get(new_name):
             logger.info("  Skip: '%s' already installed", new_name)
             continue
@@ -101,8 +130,6 @@ def _migrate_removed_plugin(
                 plugin.source, repo_local_path,
                 enforce_requirements=False,
             )
-
-    return True
 
 
 def _snapshot_plugin_projects(
@@ -201,6 +228,32 @@ def _update_repo_plugins(
     return errors
 
 
+def _plugin_clone(registry: PluginRegistry, plugin: InstalledPlugin) -> tuple[str, Path]:
+    """プラグインの取得元のリポジトリの URL と、手元の clone の場所を返す。
+
+    取得元・リポジトリの登録・clone のどれかが無ければ、更新の失敗として積む文言で PluginError を出す。
+    """
+    if not plugin.source:
+        raise PluginError(
+            f"Plugin '{plugin.name}' has no source URL recorded. "
+            "Use 'devbase plugin install <repo>:<name>' to reinstall."
+        )
+
+    repo_reg = registry.get_repository_by_url(plugin.source)
+    if not repo_reg or not repo_reg.local_path:
+        raise PluginError(
+            f"Plugin '{plugin.name}': repository not found or has no local clone. "
+            "Use 'devbase plugin repo add' to re-register."
+        )
+
+    clone_dir = registry.devbase_root / repo_reg.local_path
+    if not clone_dir.is_dir():
+        raise PluginError(
+            f"Plugin '{plugin.name}': clone directory not found: {clone_dir}"
+        )
+    return repo_reg.url, clone_dir
+
+
 def update_plugin(registry: PluginRegistry, name: Optional[str] = None) -> None:
     """Update a plugin (or all if name is None) via git pull.
 
@@ -233,46 +286,31 @@ def update_plugin(registry: PluginRegistry, name: Optional[str] = None) -> None:
             logger.info("Skip: '%s' is locally linked (update manually)", plugin.name)
             continue
 
-        if not plugin.source:
-            errors.append(
-                f"Plugin '{plugin.name}' has no source URL recorded. "
-                "Use 'devbase plugin install <repo>:<name>' to reinstall."
-            )
+        try:
+            repo_url, clone_dir = _plugin_clone(registry, plugin)
+        except PluginError as e:
+            errors.append(str(e))
             continue
 
-        repo_reg = registry.get_repository_by_url(plugin.source)
-        if not repo_reg or not repo_reg.local_path:
-            errors.append(
-                f"Plugin '{plugin.name}': repository not found or has no local clone. "
-                "Use 'devbase plugin repo add' to re-register."
-            )
-            continue
-
-        clone_dir = registry.devbase_root / repo_reg.local_path
-        if not clone_dir.is_dir():
-            errors.append(
-                f"Plugin '{plugin.name}': clone directory not found: {clone_dir}"
-            )
-            continue
-
-        if repo_reg.url not in updated_repos:
-            logger.info("Updating '%s' via git pull in %s...", plugin.name, clone_dir)
-            try:
-                _git_pull(clone_dir)
-            except PluginError as e:
-                errors.append(str(e))
-                continue
-            updated_repos.add(repo_reg.url)
-
-            # After pull, update ALL installed plugins from this repo
-            # (not just the named target) so metadata stays in sync.
-            repo_errors = _update_repo_plugins(
-                registry, repo_reg.url, clone_dir,
-                pre_pull_projects=_pre_pull_projects,
-            )
-            errors.extend(repo_errors)
-        else:
+        if repo_url in updated_repos:
             logger.info("Skip: '%s' (repo already pulled and refreshed)", plugin.name)
+            continue
+
+        logger.info("Updating '%s' via git pull in %s...", plugin.name, clone_dir)
+        try:
+            _git_pull(clone_dir)
+        except PluginError as e:
+            errors.append(str(e))
+            continue
+        updated_repos.add(repo_url)
+
+        # After pull, update ALL installed plugins from this repo
+        # (not just the named target) so metadata stays in sync.
+        repo_errors = _update_repo_plugins(
+            registry, repo_url, clone_dir,
+            pre_pull_projects=_pre_pull_projects,
+        )
+        errors.extend(repo_errors)
 
     sync_projects(registry)
 

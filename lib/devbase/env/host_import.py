@@ -58,27 +58,40 @@ def load(devbase_root: Path) -> Dict[str, ImportPolicy]:
     path = config_path(devbase_root)
     if not path.exists():
         return {}
+    groups = _read_groups(path)
+    if groups is None:
+        return {}
+    return _parse_policies(path, groups)
 
-    def fail(what: str):
-        raise HostImportConfigError(f"{path}: {what} (受け付ける値: {_ACCEPTED})")
 
+def _config_error(path: Path, what: str) -> HostImportConfigError:
+    return HostImportConfigError(f"{path}: {what} (受け付ける値: {_ACCEPTED})")
+
+
+def _read_groups(path: Path) -> Optional[dict]:
+    """設定のファイルの ``groups`` を返す。書かれていなければ None"""
     try:
         data = yaml.safe_load(path.read_text(encoding='utf-8'))
     except (yaml.YAMLError, OSError, UnicodeDecodeError) as e:
-        fail(f"YAML として読めません: {e}")
+        raise _config_error(path, f"YAML として読めません: {e}")
     if data is None:
-        return {}
+        return None
     if not isinstance(data, dict):
-        fail("最上位は groups を持つマッピングにします")
+        raise _config_error(path, "最上位は groups を持つマッピングにします")
     unknown = sorted(str(k) for k in data if k != 'groups')
     if unknown:
-        fail(f"{', '.join(unknown)} は使えないキーです。最上位に置けるのは groups だけです")
+        raise _config_error(
+            path, f"{', '.join(unknown)} は使えないキーです。最上位に置けるのは groups だけです")
     groups = data.get('groups')
     if groups is None:
-        return {}
+        return None
     if not isinstance(groups, dict):
-        fail("groups はグループ名から方針へのマッピングにします")
+        raise _config_error(path, "groups はグループ名から方針へのマッピングにします")
+    return groups
 
+
+def _parse_policies(path: Path, groups: dict) -> Dict[str, ImportPolicy]:
+    """``groups`` の各行のグループ名と方針を検証して、グループ名 → 方針にする"""
     from devbase.volume.manager import validate_account_group
 
     policies: Dict[str, ImportPolicy] = {}
@@ -86,9 +99,9 @@ def load(devbase_root: Path) -> Dict[str, ImportPolicy]:
         try:
             group = validate_account_group(str(name) if name is not None else '')
         except DevbaseError as e:
-            fail(f"groups.{name} は使えないグループ名です: {e}")
+            raise _config_error(path, f"groups.{name} は使えないグループ名です: {e}")
         if not isinstance(value, str) or value not in {p.value for p in ImportPolicy}:
-            fail(f"groups.{name} の方針が不正です: {value!r}")
+            raise _config_error(path, f"groups.{name} の方針が不正です: {value!r}")
         policies[group] = ImportPolicy(value)
     return policies
 

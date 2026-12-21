@@ -203,11 +203,6 @@ def _strip_quotes(value: str) -> str:
     return value.strip()
 
 
-def _entry_value(raw: str) -> str:
-    """``- "${DEVBASE_ROOT}/.env"  # comment`` から参照先だけを取り出す"""
-    return _strip_quotes(raw.split('#', 1)[0].strip())
-
-
 def _long_syntax_ref(text: str) -> Optional[str]:
     """``path: .env`` から参照先を取り出す (long syntax でなければ None)"""
     match = _LONG_SYNTAX_PATH_RE.match(text.strip())

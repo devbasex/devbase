@@ -20,6 +20,41 @@ class CipherError(DevbaseError):
 _MAX_RECIPIENT_REF_DEPTH = 5
 
 
+def _read_recipient_file(path_spec: str) -> str:
+    """``@PATH`` の参照先のファイルから、ただ 1 つの有効な行を取り出す"""
+    path = Path(path_spec).expanduser()
+    if not path.exists():
+        raise CipherError(f"recipient ファイルが見つかりません: {path}")
+    try:
+        content = path.read_text(encoding='utf-8')
+    except UnicodeDecodeError as e:
+        raise CipherError(
+            f"recipient ファイルの UTF-8 デコードに失敗しました: {path}: {e}"
+        ) from e
+    except OSError as e:
+        raise CipherError(
+            f"recipient ファイルの読み込みに失敗しました ({path}): {e}"
+        ) from e
+    # ファイル中に複数行 / コメント / 空行が混在していても扱えるよう、
+    # 空行と '#' で始まるコメント行を除いた有効行のみを取り出す。
+    valid = [
+        line.strip() for line in content.splitlines()
+        if line.strip() and not line.strip().startswith('#')
+    ]
+    if not valid:
+        raise CipherError(f"recipient ファイルに有効な行がありません: {path}")
+    if len(valid) > 1:
+        # 複数公開鍵を 1 ファイルに列挙したケース (team_keys.txt 等)。
+        # 暗黙に「最初の 1 人」だけ採用するとチーム運用で暗号化が壊れるため、
+        # 明示的に複数 `--recipient` で指定するよう要求する (PR #13 gemini 指摘)。
+        raise CipherError(
+            f"recipient ファイルに複数行の鍵が含まれています ({path}, {len(valid)} 件)。"
+            "複数の公開鍵で暗号化したい場合は `--recipient @file_a.pub --recipient @file_b.pub` "
+            "のように 1 ファイルにつき 1 鍵で指定してください"
+        )
+    return valid[0]
+
+
 def _resolve_recipient(spec: str, _depth: int = 0):
     """recipient 仕様文字列を pyrage Recipient に解決する
 
@@ -39,37 +74,7 @@ def _resolve_recipient(spec: str, _depth: int = 0):
                 f"recipient の @PATH 参照が深すぎます (上限={_MAX_RECIPIENT_REF_DEPTH})。"
                 "循環参照の可能性があります"
             )
-        path = Path(spec[1:]).expanduser()
-        if not path.exists():
-            raise CipherError(f"recipient ファイルが見つかりません: {path}")
-        try:
-            content = path.read_text(encoding='utf-8')
-        except UnicodeDecodeError as e:
-            raise CipherError(
-                f"recipient ファイルの UTF-8 デコードに失敗しました: {path}: {e}"
-            ) from e
-        except OSError as e:
-            raise CipherError(
-                f"recipient ファイルの読み込みに失敗しました ({path}): {e}"
-            ) from e
-        # ファイル中に複数行 / コメント / 空行が混在していても扱えるよう、
-        # 空行と '#' で始まるコメント行を除いた有効行のみを取り出す。
-        valid = [
-            line.strip() for line in content.splitlines()
-            if line.strip() and not line.strip().startswith('#')
-        ]
-        if not valid:
-            raise CipherError(f"recipient ファイルに有効な行がありません: {path}")
-        if len(valid) > 1:
-            # 複数公開鍵を 1 ファイルに列挙したケース (team_keys.txt 等)。
-            # 暗黙に「最初の 1 人」だけ採用するとチーム運用で暗号化が壊れるため、
-            # 明示的に複数 `--recipient` で指定するよう要求する (PR #13 gemini 指摘)。
-            raise CipherError(
-                f"recipient ファイルに複数行の鍵が含まれています ({path}, {len(valid)} 件)。"
-                "複数の公開鍵で暗号化したい場合は `--recipient @file_a.pub --recipient @file_b.pub` "
-                "のように 1 ファイルにつき 1 鍵で指定してください"
-            )
-        return _resolve_recipient(valid[0], _depth + 1)
+        return _resolve_recipient(_read_recipient_file(spec[1:]), _depth + 1)
 
     if spec.startswith('age1'):
         try:

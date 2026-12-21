@@ -120,6 +120,12 @@ def strip_jsonc(text: str) -> str:
     位置を保つのは、後段で原文へ最小限の差し替えを行うため。改行は残すので
     行番号も変わらない。純粋な JSON なら入力がそのまま返る。
     """
+    # コメントを先に空白化するので、末尾カンマの判定は ``, /* c */ }`` も拾える。
+    return _blank_trailing_commas(_blank_comments(text))
+
+
+def _blank_comments(text: str) -> str:
+    """文字列の外の ``//`` と ``/* */`` のコメントを、改行を残して空白へ潰す。"""
     out = list(text)
     i, n = 0, len(text)
     while i < n:
@@ -137,19 +143,21 @@ def strip_jsonc(text: str) -> str:
             i = end
             continue
         i += 1
-    # 末尾カンマ (``,`` の次の非空白が ``}`` / ``]``) を空白へ。コメントは
-    # 既に空白化済みなので ``, /* c */ }`` も拾える。
-    stripped = "".join(out)
-    i, n = 0, len(stripped)
-    out = list(stripped)
+    return "".join(out)
+
+
+def _blank_trailing_commas(text: str) -> str:
+    """末尾カンマ (``,`` の次の非空白が ``}`` / ``]``) を空白へ潰す。"""
+    out = list(text)
+    i, n = 0, len(text)
     while i < n:
-        ch = stripped[i]
+        ch = text[i]
         if ch == '"':
-            i = _end_of_string(stripped, i)
+            i = _end_of_string(text, i)
             continue
         if ch == ",":
-            j = _skip_ws(stripped, i + 1)
-            if j < n and stripped[j] in "}]":
+            j = _skip_ws(text, i + 1)
+            if j < n and text[j] in "}]":
                 out[i] = " "
         i += 1
     return "".join(out)

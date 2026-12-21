@@ -413,7 +413,12 @@ def _check_conflicts(root: Path, store: SecretStore, report: Report) -> None:
 def _check_leftovers(root: Path, store: SecretStore, report: Report) -> None:
     """移行で取り残された平文を探す"""
     encrypted = store.age.exists(SecretRef.for_global()) or bool(store.project_names())
+    _check_backup_leftovers(root, encrypted, report)
+    _check_stale_plaintext(root, report)
 
+
+def _check_backup_leftovers(root: Path, encrypted: bool, report: Report) -> None:
+    """移行・取り込みの退避先に残った平文を探す"""
     backups = root / 'backups'
     for name, label in (('env-encrypt', '暗号化への移行時に退避した平文'),
                         ('env-import', '取り込み時に退避した設定')):
@@ -429,6 +434,9 @@ def _check_leftovers(root: Path, store: SecretStore, report: Report) -> None:
                           if len(plain) > _MAX_LISTED else ''),
                        f'内容を確認したうえで削除してください: rm -rf {base}')
 
+
+def _check_stale_plaintext(root: Path, report: Report) -> None:
+    """平文の控えファイル (``.env.bak*`` など) を探す"""
     stale: List[Path] = []
     for pattern in _PLAINTEXT_GLOBS:
         stale.extend(sorted(root.glob(pattern)))

@@ -1561,6 +1561,20 @@ def cmd_env_project(devbase_root: Path) -> int:
     return 0
 
 
+def _run_for_group(devbase_root: Path, args, opts, run) -> int:
+    """export / import の共通部分。``--group`` を対象のグループへ読み替えてから ``run`` を呼ぶ。
+
+    読み替えに失敗したときは ``run`` を呼ばず、エラーを出して終了コードを返す。
+    """
+    try:
+        opts.group = _target_group(devbase_root, _secret_store(devbase_root),
+                                   getattr(args, 'group', None))
+    except GroupOptionError as e:
+        logger.error("%s", e)
+        return e.exit_code
+    return run(devbase_root, opts)
+
+
 def cmd_env_export(devbase_root: Path, args) -> int:
     """devbase env export"""
     from devbase.env.io_export import ExportOptions, export
@@ -1579,13 +1593,7 @@ def cmd_env_export(devbase_root: Path, args) -> int:
             args, 'unsafe_allow_unencrypted_bucket', False
         ),
     )
-    try:
-        opts.group = _target_group(devbase_root, _secret_store(devbase_root),
-                                   getattr(args, 'group', None))
-    except GroupOptionError as e:
-        logger.error("%s", e)
-        return e.exit_code
-    return export(devbase_root, opts)
+    return _run_for_group(devbase_root, args, opts, export)
 
 
 def cmd_env_import(devbase_root: Path, args) -> int:
@@ -1612,13 +1620,7 @@ def cmd_env_import(devbase_root: Path, args) -> int:
         backup_dir=getattr(args, 'backup_dir', None),
         keep_last=getattr(args, 'keep_last', 10),
     )
-    try:
-        opts.group = _target_group(devbase_root, _secret_store(devbase_root),
-                                   getattr(args, 'group', None))
-    except GroupOptionError as e:
-        logger.error("%s", e)
-        return e.exit_code
-    return import_bundle(devbase_root, opts)
+    return _run_for_group(devbase_root, args, opts, import_bundle)
 
 
 def _has_encrypted_secrets(devbase_root: Path) -> bool:

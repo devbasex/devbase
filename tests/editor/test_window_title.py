@@ -152,6 +152,22 @@ def test_strip_jsonc_keeps_offsets_and_ignores_string_contents():
     assert json.loads(stripped) == {"url": "http://x/*y*/", "n": 1}
 
 
+
+# 現状固定 (#577): strip_jsonc を 2 つの走査に分ける前の出力。
+# NOTE: 現状固定。期待値は仕様からではなく、#577 のリファクタリングの前のコードの出力から取った。
+@pytest.mark.parametrize("text, expected", [
+    ('{\n  // line\n  "a": 1, // tail\n}\n', '{\n         \n  "a": 1         \n}\n'),
+    ('{"a": [1, 2, ], /* x\n y */ "b": "c,}" , }', '{"a": [1, 2  ],     \n      "b": "c,}"   }'),
+    ('{"q": "say \\"hi\\" // no", "r": 2,\n/* open', '{"q": "say \\"hi\\" // no", "r": 2,\n       '),
+    ('[1, /* c */ ]', '[1          ]'),
+    ('{"a": 1} // end', '{"a": 1}       '),
+    ('{"s": "unterminated, }', '{"s": "unterminated, }'),
+    ('{"a": "/", "b": 3 /}', '{"a": "/", "b": 3 /}'),
+])
+def test_strip_jsonc_output_as_before(text, expected):
+    assert window_title.strip_jsonc(text) == expected
+
+
 # ---------------------------------------------------------------------------
 # apply_to_container
 # ---------------------------------------------------------------------------

@@ -172,6 +172,64 @@ def _link_loser_projects(
     return created
 
 
+def _reset_projects_dir(projects_dir: Path) -> set:
+    """projects/ の symlink をすべて消し、残る実ディレクトリの名前を返す"""
+    real_projects = {
+        entry.name for entry in projects_dir.iterdir()
+        if not entry.is_symlink() and entry.is_dir()
+    }
+    # 実ディレクトリは同期が作らないが、ここが唯一それを列挙する場所 (決定 2)。
+    # `.` 始まり (.vscode など) はプロジェクトとして扱わず知らせも出さない (決定 8)。
+    # set のままだと警告の順が実行ごとに変わるため並べる
+    for name in sorted(real_projects):
+        if names.counts_as_project(name):
+            _warn_unusable_name(name, _SOURCE_REAL_DIRECTORY)
+
+    for entry in projects_dir.iterdir():
+        if entry.is_symlink():
+            entry.unlink()
+    return real_projects
+
+
+def _link_project(
+    projects_dir: Path,
+    proj_name: str,
+    candidates: list[tuple[InstalledPlugin, int]],
+    real_projects: set,
+    verbose: bool,
+) -> int:
+    """1 つのプロジェクト名の symlink を作る (衝突に敗れた分のサフィックス付きも)。
+
+    Returns the number of symlinks created.
+    """
+    if proj_name in real_projects:
+        if verbose:
+            logger.info("  Skip: %s (real directory exists)", proj_name)
+        return 0
+
+    # 優先度降順 → plugin 名昇順。先頭が bare 名を獲得する winner。
+    candidates.sort(key=lambda c: (-c[1], c[0].name))
+    (winner_plugin, winner_priority), losers = candidates[0], candidates[1:]
+
+    if losers and verbose:
+        logger.warning(
+            "Project '%s' exists in multiple plugins — using '%s' (priority: %d)",
+            proj_name, winner_plugin.name, winner_priority,
+        )
+        for loser_plugin, _ in losers:
+            logger.info(
+                "  Also available as: projects/%s.%s",
+                proj_name, _collision_suffix(loser_plugin),
+            )
+
+    _warn_unusable_name(proj_name, winner_plugin.name)
+    link_path = projects_dir / proj_name
+    link_path.symlink_to(_make_relative_target(winner_plugin, proj_name))
+    return 1 + _link_loser_projects(
+        projects_dir, proj_name, losers, real_projects, verbose,
+    )
+
+
 def sync_projects(registry: PluginRegistry, verbose: bool = True) -> int:
     """Synchronize project symlinks from all installed plugins.
 
@@ -187,21 +245,7 @@ def sync_projects(registry: PluginRegistry, verbose: bool = True) -> int:
     """
     projects_dir = registry.get_projects_dir()
     projects_dir.mkdir(exist_ok=True)
-
-    real_projects = {
-        entry.name for entry in projects_dir.iterdir()
-        if not entry.is_symlink() and entry.is_dir()
-    }
-    # 実ディレクトリは同期が作らないが、ここが唯一それを列挙する場所 (決定 2)。
-    # `.` 始まり (.vscode など) はプロジェクトとして扱わず知らせも出さない (決定 8)。
-    # set のままだと警告の順が実行ごとに変わるため並べる
-    for name in sorted(real_projects):
-        if names.counts_as_project(name):
-            _warn_unusable_name(name, _SOURCE_REAL_DIRECTORY)
-
-    for entry in projects_dir.iterdir():
-        if entry.is_symlink():
-            entry.unlink()
+    real_projects = _reset_projects_dir(projects_dir)
 
     installed = registry.list_installed()
     if not installed:
@@ -213,34 +257,7 @@ def sync_projects(registry: PluginRegistry, verbose: bool = True) -> int:
 
     created = 0
     for proj_name, candidates in sorted(project_candidates.items()):
-        if proj_name in real_projects:
-            if verbose:
-                logger.info("  Skip: %s (real directory exists)", proj_name)
-            continue
-
-        # 優先度降順 → plugin 名昇順。先頭が bare 名を獲得する winner。
-        candidates.sort(key=lambda c: (-c[1], c[0].name))
-        (winner_plugin, winner_priority), losers = candidates[0], candidates[1:]
-
-        if losers and verbose:
-            logger.warning(
-                "Project '%s' exists in multiple plugins — using '%s' (priority: %d)",
-                proj_name, winner_plugin.name, winner_priority,
-            )
-            for loser_plugin, _ in losers:
-                logger.info(
-                    "  Also available as: projects/%s.%s",
-                    proj_name, _collision_suffix(loser_plugin),
-                )
-
-        _warn_unusable_name(proj_name, winner_plugin.name)
-        link_path = projects_dir / proj_name
-        link_path.symlink_to(_make_relative_target(winner_plugin, proj_name))
-        created += 1
-
-        created += _link_loser_projects(
-            projects_dir, proj_name, losers, real_projects, verbose,
-        )
+        created += _link_project(projects_dir, proj_name, candidates, real_projects, verbose)
 
     if verbose:
         logger.info("Synced %d project(s) from %d plugin(s)", created, len(installed))
