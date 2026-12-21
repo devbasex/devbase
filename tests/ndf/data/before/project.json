@@ -1,0 +1,103 @@
+{
+  "$schema": "https://raw.githubusercontent.com/devbasex/ai-plugins/main/plugins/ndf/skills/development-workflow/schemas/project.schema.json",
+  "version": 1,
+  "test": {
+    "strategy": "local-full",
+    "suites": [
+      {
+        "name": "pytest",
+        "runner": "pytest",
+        "command": "env -u DEVBASE_ROOT uv run --locked pytest tests/ -q -o junit_family=xunit1 --junitxml=build/ndf/junit.xml",
+        "scope_command": "env -u DEVBASE_ROOT uv run --locked pytest -q -o junit_family=xunit1 --junitxml=build/ndf/junit.xml {paths}",
+        "junit": "build/ndf/junit.xml",
+        "needs": [],
+        "paths": [
+          "tests"
+        ],
+        "ci_jobs": [
+          "ci.yml#pytest"
+        ]
+      }
+    ],
+    "ci": {
+      "only": true,
+      "check": "Pytest"
+    }
+  },
+  "ci": {
+    "required_checks": [
+      "Python syntax check (3.10)",
+      "Python syntax check (3.11)",
+      "Python syntax check (3.12)",
+      "Ruff lint",
+      "ShellCheck",
+      "Pytest"
+    ]
+  },
+  "materials": {
+    "unknown": "回答が無い"
+  },
+  "branch_strategy": {
+    "kind": "custom",
+    "release_strategy": "trunk",
+    "branches": {
+      "production": "main",
+      "base": "main"
+    },
+    "sprint": {
+      "start": "production",
+      "integrate": "release",
+      "doc_prs": "sprint"
+    },
+    "release": {
+      "form": "package-plugin",
+      "version_store": {
+        "kind": "none"
+      },
+      "tag": null,
+      "github_release": false,
+      "cd": null,
+      "deliveries": [
+        {
+          "target": "main ブランチ（install.sh が取得）",
+          "kind": "auto",
+          "trigger": "main へのマージ",
+          "branch": "main",
+          "channel": "production",
+          "versioned": true
+        },
+        {
+          "target": "GitHub Pages のインストーラ",
+          "kind": "auto",
+          "trigger": "pages.yml",
+          "branch": "main",
+          "channel": "production",
+          "versioned": false
+        }
+      ]
+    },
+    "channels": [
+      {
+        "name": "stable",
+        "ref": "main"
+      }
+    ],
+    "approval": {
+      "target": "production_pr",
+      "via": "gate"
+    },
+    "merge": {
+      "actor": "ndf",
+      "method": "strict",
+      "commit": "merge",
+      "admin": false
+    },
+    "verify": null
+  },
+  "analysis": {
+    "written": {
+      "ci": "82692916cec70d18107b71d940a16750e451a76dc627015e82b8a3491027deca",
+      "materials": "cf27ab6aa909f2257a66512fdd652d03ec01ad4a5e33aba1a8df75b5b83e62af"
+    }
+  }
+}
