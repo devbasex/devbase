@@ -140,6 +140,16 @@ def _age_file_store(root: Path, *, target: str) -> Optional[SecretStore]:
     return SecretStore(root, config=_bc.BackendConfig())
 
 
+def _print_compose_changes(compose_changes) -> None:
+    """encrypt / decrypt が書き換えるコンテナ構成の差分を表示する (無ければ何も出さない)"""
+    if not compose_changes:
+        return
+    print("\n=== コンテナ構成の変更 ===")
+    for path, (_, _, patch) in compose_changes.items():
+        print(f"\n--- {path}")
+        print(patch, end='' if patch.endswith('\n') else '\n')
+
+
 def cmd_env_encrypt(devbase_root: Path, *, dry_run: bool = False,
                     assume_yes: bool = False,
                     projects: Optional[Sequence[str]] = None) -> int:
@@ -175,11 +185,7 @@ def cmd_env_encrypt(devbase_root: Path, *, dry_run: bool = False,
     except MigrationError as e:
         logger.error("暗号化を中止しました: %s", e)
         return 1
-    if compose_changes:
-        print("\n=== コンテナ構成の変更 ===")
-        for path, (_, _, patch) in compose_changes.items():
-            print(f"\n--- {path}")
-            print(patch, end='' if patch.endswith('\n') else '\n')
+    _print_compose_changes(compose_changes)
 
     if dry_run:
         print("\n(--dry-run のため変更していません)")
@@ -387,11 +393,7 @@ def cmd_env_decrypt(devbase_root: Path, *, dry_run: bool = False,
     except MigrationError as e:
         logger.error("復号を中止しました: %s", e)
         return 1
-    if compose_changes:
-        print("\n=== コンテナ構成の変更 ===")
-        for path, (_, _, patch) in compose_changes.items():
-            print(f"\n--- {path}")
-            print(patch, end='' if patch.endswith('\n') else '\n')
+    _print_compose_changes(compose_changes)
 
     if dry_run:
         print("\n(--dry-run のため変更していません)")
