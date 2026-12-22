@@ -15,8 +15,10 @@ from __future__ import annotations
 import contextlib
 import os
 import pty
+import re
 import shlex
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -109,6 +111,8 @@ class TmuxEnv:
         self.env.update(TMUX_TMPDIR=str(root), TERM="xterm-256color",
                         SHELL="/bin/sh", PATH=path, PS1="$ ", LANG="C.UTF-8")
         self.clients: list[Client] = []
+        self.servers: list[NamedServer] = []
+        self.screens: list[Screen] = []
 
     # --- tmux の操作 ---
 
@@ -176,6 +180,18 @@ class TmuxEnv:
         wait(lambda: self.all_clients().get(client.tty) == sid)
         return client
 
+    def server(self, name: str) -> NamedServer:
+        """同じソケットのディレクトリに、``tmux -L name`` で立てる別のサーバー。"""
+        server = NamedServer(self, name)
+        self.servers.append(server)
+        return server
+
+    def screen(self, *argv: str) -> Screen:
+        """``argv`` を、tmux の外の端末で動かす。"""
+        screen = Screen(self.root / f"screen{len(self.screens)}", argv, self.env)
+        self.screens.append(screen)
+        return screen
+
     def inside_env(self, sid: str) -> dict[str, str]:
         """``sid`` の pane の中のシェルと同じ ``TMUX`` / ``TMUX_PANE`` を持つ環境。"""
         shown = self.tmux("display-message", "-p", "-t", sid,
@@ -193,10 +209,96 @@ class TmuxEnv:
     def close(self) -> None:
         # needs_tmux の付かないテストも tm を使う。tmux が無い環境でも後片付けを終える。
         if shutil.which("tmux", path=self.env["PATH"]) is not None:
-            self.tmux("kill-server", check=False)
+            for server in (*self.screens, *self.servers, self):
+                server.tmux("kill-server", check=False)
         for client in self.clients:
             client.close()
         shutil.rmtree(self.root, ignore_errors=True)
+
+
+class NamedServer(TmuxEnv):
+    """``TmuxEnv`` と同じ環境で、``-L`` の名前のソケットに立つサーバー。後片付けは親が行う。"""
+
+    def __init__(self, base: TmuxEnv, name: str):
+        self.root, self.conf, self.bin = base.root, base.conf, base.bin
+        self.env, self.clients = base.env, base.clients
+        self.name = name
+
+    def tmux(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+        return super().tmux("-L", self.name, *args, check=check)
+
+    def crash(self) -> Path:
+        """サーバーを SIGKILL で終わらせ、残ったソケットのパスを返す。"""
+        shown = self.tmux("display-message", "-p", "#{pid} #{socket_path}").stdout.strip()
+        pid, path = shown.split(" ", 1)
+        os.kill(int(pid), signal.SIGKILL)
+        wait(lambda: self.sessions() == {})
+        return Path(path)
+
+
+class Screen:
+    """画面を文字として読める端末。
+
+    ``Client.output()`` は端末へ流れた制御文字の並びで、いま画面に何が見えているかが
+    分からない。ここでは端末の役を別の tmux にさせ、``capture-pane`` で画面を読む。その
+    ソケットは ``tmux-<uid>/`` の外に置くため、試す対象のサーバーの一覧には入らない。
+    """
+
+    def __init__(self, socket: Path, argv: tuple[str, ...], env: dict[str, str]):
+        self.socket = socket
+        self.env = env
+        command = shlex.join(["env", "-u", "TMUX", "-u", "TMUX_PANE", *argv])
+        self.tmux("-f", "/dev/null", "new-session", "-d", "-x", "160", "-y", "50", command,
+                  ";", "set-option", "-g", "status", "off")
+        self.tty = self.tmux("display-message", "-p", "#{pane_tty}").stdout.strip()
+
+    def tmux(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+        done = subprocess.run(["tmux", "-S", str(self.socket), *args], capture_output=True,
+                              text=True, env=self.env)
+        if check:
+            assert done.returncode == 0, f"tmux {args} が失敗した: {done.stderr}"
+        return done
+
+    def text(self) -> str:
+        return self.tmux("capture-pane", "-p").stdout
+
+    def line(self, word: str) -> str:
+        """``word`` を含む最初の行。無ければ空。"""
+        return next((line for line in self.text().splitlines() if word in line), "")
+
+    def cursor_line(self) -> str:
+        """メニューか一覧で、カーソルのある (黄の背景か反転の) 行。無ければ空。"""
+        for line in self.tmux("capture-pane", "-p", "-e").stdout.splitlines():
+            if re.search(r"\x1b\[(?:\d+;)*(?:43|7)(?:;\d+)*m", line):
+                return re.sub(r"\x1b\[[\d;]*m", "", line)
+        return ""
+
+    def press(self, *keys: str) -> None:
+        self.tmux("send-keys", *keys)
+
+    def choose(self, word: str) -> None:
+        """カーソルを ``word`` を含む行へ動かし、Enter で選ぶ。
+
+        繋いだ直後の端末は入力を捨てることがあるため、動かなければ送り直す。
+        """
+        def on_word() -> bool:
+            before = self.cursor_line()
+            if word in before:
+                return True
+            if before:
+                self.press("Down")
+                with contextlib.suppress(AssertionError):
+                    wait(lambda: self.cursor_line() != before, timeout=1.0)
+            return False
+
+        def left() -> bool:
+            self.press("Enter")
+            with contextlib.suppress(AssertionError):
+                return wait(lambda: word not in self.cursor_line(), timeout=2.0)
+            return False
+
+        wait(on_word)
+        wait(left)
 
 
 def short_root() -> Path:

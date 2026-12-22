@@ -28,8 +28,8 @@ from pathlib import Path
 
 import pytest
 
-from .tmux_harness import (BASE_DIR, SCRIPT, SHORT_NAMES, Client, TmuxEnv, needs_tmux,
-                           write_fake_date)
+from .tmux_harness import (BASE_DIR, SCRIPT, SHORT_NAMES, Client, Screen, TmuxEnv,
+                           needs_tmux, write_fake_date)
 from .tmux_harness import short_root as _short_root
 from .tmux_harness import wait as _wait
 
@@ -1119,6 +1119,154 @@ def test_list_inside_without_tmux_pane_opens_tree(tm):
 
     assert done.returncode == 0, (done.stdout, done.stderr)
     _wait(lambda: _pane_mode(tm, home) == "tree-mode")
+
+
+# --- 1 段目: サーバの一覧 (#583) ---
+#
+# 自分のサーバだけのときに 1 段目を飛ばすことは、上の「一覧を開く形」と prefix S のテストが
+# 確かめている。ここは ``-L`` で立てた別のサーバがある場面を扱う。両方のサーバに同じ名前と
+# 同じ ID の ``devbase-3`` を置き、操作が別のサーバへ効けば分かるようにする。
+
+OTHER = "ndf-run-x"
+
+
+@pytest.fixture
+def two_servers(ui_tm):
+    """自分のサーバ (2 セッション) と、別のサーバ ``OTHER`` (3 セッション)。"""
+    other = ui_tm.server(OTHER)
+    for server in (ui_tm, other):
+        server.new("devbase-3")
+    other.new("spare")
+    for server in (ui_tm, other):
+        server.new("zz-home")
+    assert ui_tm.sid("devbase-3") == other.sid("devbase-3")
+    return ui_tm, other
+
+
+def _open_servers(tm: TmuxEnv, key: bool = False) -> Screen:
+    """``zz-home`` に繋いだ端末で ``prefix S`` か ``tmux-menu`` を打ち、1 段目を出す。"""
+    home = tm.sid("zz-home")
+    screen = tm.screen("tmux", "attach-session", "-t", home)
+    _wait(lambda: tm.all_clients().get(screen.tty) == home)
+    if key:
+        # 繋いだ直後の端末は入力を捨てることがあるため、出なければ送り直す
+        for _ in range(3):
+            screen.press("C-b", "S")
+            with contextlib.suppress(AssertionError):
+                _wait(lambda: screen.line(OTHER), timeout=2.0)
+                break
+    else:
+        tm.tmux("send-keys", "-t", home, "tmux-menu", "Enter")
+    _wait(lambda: screen.line(OTHER))
+    return screen
+
+
+def _open_other_menu(tm: TmuxEnv, other: TmuxEnv) -> Screen:
+    """1 段目で ``OTHER`` を選び、その一覧で ``devbase-3`` を選んでメニューを出す。"""
+    screen = _open_servers(tm)
+    screen.choose(OTHER)
+    _wait(lambda: _tree_open(other))
+    screen.choose("devbase-3")
+    _wait(lambda: screen.line("中身を見る"))
+    return screen
+
+
+def _tree_open(server: TmuxEnv) -> bool:
+    """``server`` に繋がった端末のどれかに、セッションの一覧が出ているか。"""
+    return any(_pane_mode(server, sid) == "tree-mode"
+               for sid in server.all_clients().values())
+
+
+@needs_tmux
+@pytest.mark.parametrize("key", [True, False], ids=["prefix-S", "tmux-menu"])
+def test_servers_listed_with_session_counts(two_servers, key):
+    """別のサーバがあると、1 段目に両方のサーバの名前とセッション数が出る。"""
+    tm, _ = two_servers
+
+    screen = _open_servers(tm, key)
+
+    assert re.search(r"\b3\b", screen.line(OTHER)), screen.text()
+    assert re.search(r"\b2\b", screen.line("default")), screen.text()
+    assert not _tree_open(tm), "サーバを選ぶ前に 2 段目を出さない"
+
+
+@needs_tmux
+def test_servers_omit_leftover_socket(two_servers):
+    """サーバが終わって残ったソケットは 1 段目に出ない。"""
+    tm, _ = two_servers
+    dead = tm.server("dead-server")
+    dead.new("gone")
+    assert dead.crash().is_socket()
+
+    screen = _open_servers(tm)
+
+    assert "dead-server" not in screen.text()
+
+
+@needs_tmux
+def test_servers_choose_own_opens_tree_in_place(two_servers):
+    """自分のサーバを選ぶと、入れ子で繋がず、今の pane に一覧が出る。"""
+    tm, other = two_servers
+    screen = _open_servers(tm)
+
+    screen.choose("default")
+
+    _wait(lambda: _pane_mode(tm, tm.sid("zz-home")) == "tree-mode")
+    assert set(tm.all_clients()) == {screen.tty}
+    assert other.all_clients() == {}
+
+
+@needs_tmux
+def test_servers_other_go_switches_within_that_server(two_servers):
+    """別のサーバの一覧から「移る」と、そのサーバのセッションへ移る。"""
+    tm, other = two_servers
+    screen = _open_other_menu(tm, other)
+
+    screen.press("a")
+
+    _wait(lambda: list(other.all_clients().values()) == [other.sid("devbase-3")])
+    assert tm.all_clients() == {screen.tty: tm.sid("zz-home")}, "元の端末は動かさない"
+
+
+@needs_tmux
+def test_servers_other_peek_shows_that_servers_session(two_servers):
+    """別のサーバの一覧から「中身を見る」と、そのサーバのセッションの画面が出る。"""
+    tm, other = two_servers
+    for server, marker in ((tm, "own-marker"), (other, "other-marker")):
+        server.tmux("send-keys", "-t", server.sid("devbase-3"), f"echo {marker}", "Enter")
+    screen = _open_other_menu(tm, other)
+
+    screen.press("p")
+
+    _wait(lambda: screen.line("session  devbase-3") and screen.line("other-marker"))
+    assert "own-marker" not in screen.text()
+
+
+@needs_tmux
+def test_servers_other_kill_ends_only_that_servers_session(two_servers):
+    """別のサーバの一覧から「落とす」と、そのサーバのセッションだけが落ちる。"""
+    tm, other = two_servers
+    screen = _open_other_menu(tm, other)
+
+    screen.press("k")
+    _wait(lambda: screen.line("(y/n)"))
+    screen.press("y")
+
+    _wait(lambda: "devbase-3" not in other.sessions())
+    assert set(other.sessions()) == {"spare", "zz-home"}
+    assert set(tm.sessions()) == {"devbase-3", "zz-home"}
+
+
+@needs_tmux
+def test_servers_outside_attaches_to_chosen_server(two_servers):
+    """tmux の外では、選んだサーバへその端末のまま繋がり、一覧が出る。"""
+    tm, other = two_servers
+    screen = tm.screen(str(tm.bin / "tmux-menu"))
+    _wait(lambda: screen.line(OTHER))
+
+    screen.choose(OTHER)
+
+    _wait(lambda: screen.tty in other.all_clients() and _tree_open(other))
 
 
 # --- 配布 (受け入れ条件 16 のうちビルドの前に分かる部分) ---
