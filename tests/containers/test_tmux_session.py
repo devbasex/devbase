@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -1143,11 +1144,18 @@ def two_servers(ui_tm):
     return ui_tm, other
 
 
-def _open_servers(tm: TmuxEnv, key: bool = False) -> Screen:
+def _attach_home(tm: TmuxEnv, rows: int = 50) -> Screen:
+    """``zz-home`` に繋いだ ``rows`` 行の端末。"""
+    home = tm.sid("zz-home")
+    screen = tm.screen("tmux", "attach-session", "-t", home, rows=rows)
+    _wait(lambda: tm.all_clients().get(screen.tty) == home)
+    return screen
+
+
+def _open_servers(tm: TmuxEnv, key: bool = False, rows: int = 50) -> Screen:
     """``zz-home`` に繋いだ端末で ``prefix S`` か ``tmux-menu`` を打ち、1 段目を出す。"""
     home = tm.sid("zz-home")
-    screen = tm.screen("tmux", "attach-session", "-t", home)
-    _wait(lambda: tm.all_clients().get(screen.tty) == home)
+    screen = _attach_home(tm, rows)
     if key:
         # 繋いだ直後の端末は入力を捨てることがあるため、出なければ送り直す
         for _ in range(3):
@@ -1329,6 +1337,147 @@ def test_menu_socket_without_server_exits_one(tm):
     assert done.returncode == 1, (done.stdout, done.stderr)
     assert "サーバ" in done.stderr
     assert tm.sessions() == {}
+
+
+def _foreign_socket() -> Path:
+    """別の利用者 (root) の持ち物のソケット。無い環境では skip する。"""
+    for path in ("/run/dbus/system_bus_socket", "/run/systemd/notify", "/var/run/docker.sock",
+                 "/var/run/syslog"):
+        with contextlib.suppress(OSError):
+            if Path(path).is_socket() and os.stat(path).st_uid != os.geteuid():
+                return Path(path)
+    pytest.skip("別の利用者のソケットが無い環境")
+
+
+@pytest.fixture
+def foreign_server(two_servers):
+    """ソケットのディレクトリに見える、別の利用者のサーバ。一覧に答え、4 セッションと名乗る。
+
+    別の利用者としてサーバを立てられないため、他人のソケットへの symlink を置き、それを指した
+    問い合わせにだけ偽の ``tmux`` が答える。持ち主の検査はスクリプトが本物のファイルで行う。
+    """
+    tm, _ = two_servers
+    link = tm.root / f"tmux-{os.getuid()}" / "foreign"
+    link.symlink_to(_foreign_socket())
+    real = shlex.quote(shutil.which("tmux"))
+    stub = tm.bin / "tmux"
+    stub.write_text(f"""#!/bin/sh
+case "$1 $2 $3" in
+"-S {link.parent.resolve()}/foreign list-sessions") printf '$0\\n$1\\n$2\\n$3\\n' ;;
+*) exec {real} "$@" ;;
+esac
+""")
+    stub.chmod(0o755)
+    return link.parent.resolve() / "foreign"
+
+
+@needs_tmux
+def test_servers_omit_socket_of_another_user(two_servers, foreign_server):
+    """別の利用者のソケットは、サーバが答えても 1 段目に出さない。"""
+    tm, _ = two_servers
+
+    screen = _open_servers(tm)
+
+    assert screen.line("default")
+    assert "foreign" not in screen.text()
+
+
+@needs_tmux
+def test_menu_socket_of_another_user_exits_one(two_servers, foreign_server):
+    """``menu -S`` で別の利用者のソケットを指しても繋がず、1 で終わる。"""
+    tm, _ = two_servers
+    done = tm.run("tmux-session", "menu", "-S", str(foreign_server))
+    assert done.returncode == 1, (done.stdout, done.stderr)
+    assert "自分の" in done.stderr
+
+
+@needs_tmux
+@pytest.mark.skipif(os.geteuid() == 0, reason="root では /var/tmp が自分の持ち物になる")
+def test_servers_in_directory_of_another_user_are_ignored(ui_tm):
+    """ソケットのディレクトリが別の利用者の物なら、中に自分のサーバがあっても 1 段目を出さない。"""
+    tm = ui_tm
+    home = tm.new("zz-home")
+    # 誰でも書ける root のディレクトリ。自分の持ち物のソケットを、他人のディレクトリに置く
+    shared = Path("/var/tmp").resolve()
+    socket = shared / tm.root.name
+    fake_tmpdir = tm.root / "t"
+    fake_tmpdir.mkdir()
+    (fake_tmpdir / f"tmux-{os.getuid()}").symlink_to(shared)
+    tm.tmux("-S", str(socket), "-f", "/dev/null", "new-session", "-d")
+    try:
+        assert socket.stat().st_uid == os.getuid()
+        screen = _attach_home(tm)
+        tm.tmux("send-keys", "-t", home, f"TMUX_TMPDIR={fake_tmpdir} tmux-menu", "Enter")
+        _wait(lambda: _pane_mode(tm, home) == "tree-mode" or screen.line("tmux サーバ"))
+        assert _pane_mode(tm, home) == "tree-mode", screen.text()
+    finally:
+        tm.tmux("-S", str(socket), "kill-server", check=False)
+        socket.unlink(missing_ok=True)
+
+
+@needs_tmux
+def test_servers_fill_terminal_height(two_servers):
+    """項目と枠がちょうど端末の高さに収まるなら、1 段目を出す (2 項目 + 枠 2 行 = 4 行)。"""
+    tm, _ = two_servers
+
+    screen = _open_servers(tm, rows=4)
+
+    assert screen.line("default")
+
+
+@needs_tmux
+def test_servers_too_many_inside_opens_own_tree_with_notice(two_servers):
+    """tmux の中で 1 段目が収まらなければ、自分のサーバの一覧を開いて知らせる。"""
+    tm, other = two_servers
+    home = tm.sid("zz-home")
+    tm.server("third").new("one")
+    screen = _attach_home(tm, rows=4)
+
+    tm.tmux("send-keys", "-t", home, "tmux-menu", "Enter")
+
+    _wait(lambda: _pane_mode(tm, home) == "tree-mode")
+    _wait(lambda: screen.line("収まりません") and screen.line("devbase-3"))
+    assert other.all_clients() == {}
+
+
+@needs_tmux
+def test_servers_too_many_outside_opens_own_tree_with_notice(two_servers):
+    """tmux の外でも、1 段目が収まらなければ自分のサーバの一覧を開いて知らせる。"""
+    tm, other = two_servers
+    tm.server("third").new("one")
+
+    screen = tm.screen(str(tm.bin / "tmux-menu"), rows=4)
+
+    _wait(lambda: screen.line("収まりません") and screen.line("devbase-3"))
+    assert screen.tty in tm.all_clients() and _tree_open(tm)
+    assert other.all_clients() == {}
+
+
+@needs_tmux
+def test_servers_omit_server_that_does_not_answer(two_servers):
+    """答えないサーバは待ち続けずに外し、ほかのサーバは 1 段目に出す。"""
+    tm, _ = two_servers
+    hung = tm.server("hung-server")
+    hung.new("one")
+
+    with hung.stopped():
+        screen = _open_servers(tm)
+
+        assert screen.line("default")
+        assert "hung-server" not in screen.text()
+
+
+@needs_tmux
+def test_menu_socket_that_does_not_answer_exits_one(two_servers):
+    """``menu -S`` のサーバが答えなければ、待ち続けずに 1 で終わる。"""
+    tm, other = two_servers
+    path = other.tmux("display-message", "-p", "#{socket_path}").stdout.strip()
+
+    with other.stopped():
+        done = tm.run("tmux-session", "menu", "-S", path)
+
+    assert done.returncode == 1, (done.stdout, done.stderr)
+    assert "サーバ" in done.stderr
 
 
 # --- 配布 (受け入れ条件 16 のうちビルドの前に分かる部分) ---

@@ -186,9 +186,9 @@ class TmuxEnv:
         self.servers.append(server)
         return server
 
-    def screen(self, *argv: str) -> Screen:
-        """``argv`` を、tmux の外の端末で動かす。"""
-        screen = Screen(self.root / f"screen{len(self.screens)}", argv, self.env)
+    def screen(self, *argv: str, rows: int = 50) -> Screen:
+        """``argv`` を、tmux の外の ``rows`` 行の端末で動かす。"""
+        screen = Screen(self.root / f"screen{len(self.screens)}", argv, self.env, rows)
         self.screens.append(screen)
         return screen
 
@@ -227,6 +227,16 @@ class NamedServer(TmuxEnv):
     def tmux(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
         return super().tmux("-L", self.name, *args, check=check)
 
+    @contextlib.contextmanager
+    def stopped(self):
+        """サーバーを SIGSTOP で止め、繋がるが答えない状態にする。抜けるときに再開する。"""
+        pid = int(self.tmux("display-message", "-p", "#{pid}").stdout)
+        os.kill(pid, signal.SIGSTOP)
+        try:
+            yield
+        finally:
+            os.kill(pid, signal.SIGCONT)
+
     def crash(self) -> Path:
         """サーバーを SIGKILL で終わらせ、残ったソケットのパスを返す。"""
         shown = self.tmux("display-message", "-p", "#{pid} #{socket_path}").stdout.strip()
@@ -244,11 +254,12 @@ class Screen:
     ソケットは ``tmux-<uid>/`` の外に置くため、試す対象のサーバーの一覧には入らない。
     """
 
-    def __init__(self, socket: Path, argv: tuple[str, ...], env: dict[str, str]):
+    def __init__(self, socket: Path, argv: tuple[str, ...], env: dict[str, str],
+                 rows: int):
         self.socket = socket
         self.env = env
         command = shlex.join(["env", "-u", "TMUX", "-u", "TMUX_PANE", *argv])
-        self.tmux("-f", "/dev/null", "new-session", "-d", "-x", "160", "-y", "50", command,
+        self.tmux("-f", "/dev/null", "new-session", "-d", "-x", "160", "-y", str(rows), command,
                   ";", "set-option", "-g", "status", "off")
         self.tty = self.tmux("display-message", "-p", "#{pane_tty}").stdout.strip()
 
