@@ -1269,6 +1269,68 @@ def test_servers_outside_attaches_to_chosen_server(two_servers):
     _wait(lambda: screen.tty in other.all_clients() and _tree_open(other))
 
 
+@needs_tmux
+def test_servers_popup_takes_prefix_and_closes_on_detach(two_servers):
+    """popup の中の ``prefix d`` は別のサーバの端末を外し、元の端末は繋がったまま残る。"""
+    tm, other = two_servers
+    screen = _open_servers(tm)
+    screen.choose(OTHER)
+    _wait(lambda: _tree_open(other))
+
+    screen.press("C-b", "d")
+
+    _wait(lambda: other.all_clients() == {})
+    assert tm.all_clients() == {screen.tty: tm.sid("zz-home")}
+
+
+@needs_tmux
+def test_servers_outside_without_default_server(ui_tm):
+    """default のサーバが無くても、tmux の外から別のサーバを選べる。"""
+    other = ui_tm.server(OTHER)
+    other.new("devbase-3")
+    screen = ui_tm.screen(str(ui_tm.bin / "tmux-menu"))
+    _wait(lambda: screen.line("1 セッション"))
+
+    screen.choose(OTHER)
+
+    _wait(lambda: _tree_open(other))
+    assert ui_tm.sessions() == {}, "default のサーバを立てない"
+
+
+@needs_tmux
+@pytest.mark.parametrize("name", ["it's", "a b", "a#{pid}", "-x"])
+def test_servers_omit_unsafe_socket_name(two_servers, name):
+    """コマンドへ埋め込めない名前のソケットは 1 段目に出さず、ほかのサーバは選べる。"""
+    tm, _ = two_servers
+    unsafe = tm.server(name)
+    unsafe.new("one")
+
+    screen = _open_servers(tm)
+
+    assert screen.line("default")
+    assert "1 セッション" not in screen.text()
+
+
+@pytest.mark.parametrize("args", [
+    ("-S",), ("-S", "relative"), ("-S", "/tmp/it's"), ("-S", "/tmp/x", "devbase-3"),
+    ("-S", "/tmp/x", "-c", "/dev/pts/1", "devbase-3"),
+])
+def test_menu_socket_usage_errors(tm, args):
+    """``menu -S`` の値の形と組み合わせの誤りは終了コード 2。"""
+    done = tm.run("tmux-session", "menu", *args)
+    assert done.returncode == 2, (done.stdout, done.stderr)
+    assert "-S" in done.stderr
+
+
+@needs_tmux
+def test_menu_socket_without_server_exits_one(tm):
+    """``menu -S`` のサーバが動いていなければ、何も作らず 1 で終わる。"""
+    done = tm.run("tmux-session", "menu", "-S", str(tm.root / "none"))
+    assert done.returncode == 1, (done.stdout, done.stderr)
+    assert "サーバ" in done.stderr
+    assert tm.sessions() == {}
+
+
 # --- 配布 (受け入れ条件 16 のうちビルドの前に分かる部分) ---
 
 
