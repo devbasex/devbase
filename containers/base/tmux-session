@@ -225,8 +225,9 @@ real_socket() {
 }
 
 # 自分の持ち物か。他人の置いたソケットへ繋ぐと、相手のサーバの言うとおりに端末を渡すため、
-# 繋ぐ前に確かめる。-O は POSIX に無いが、dash にも macOS の sh (bash 3.2) にもある。
+# 繋ぐ前に確かめる。
 is_mine() {
+	# -O は POSIX に無いが、dash にも macOS の sh (bash 3.2) にもある。
 	# shellcheck disable=SC3067
 	[ -O "$1" ]
 }
