@@ -69,6 +69,10 @@ devbase plugin info <name>
 devbase plugin sync
 ```
 
+`plugins.yml` を読めないとき（YAML として不正・最上位が辞書でないなど。中身が空のファイルも含みます）は、ファイルのパスと理由を
+出して終了コード 1 で止まり、`plugins.yml` も `projects/` のシンボリックリンクも変えません。`plugin repo add` など登録を
+保存するコマンドも同じです。ファイルを直してからやり直してください。
+
 ## `devbase plugin migrate`
 
 旧形式 (`plugins/<name>` へのコピー) でインストールされたプラグインを、`repos/` 配下の永続クローンへ移行します。`install` / `update` 実行時にも自動で呼び出されるため、通常は手動実行不要です。

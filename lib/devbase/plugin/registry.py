@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from devbase.errors import PluginError
 from devbase.log import get_logger
 
 from .models import InstalledPlugin, RegisteredRepository, AvailablePlugin
@@ -22,16 +23,27 @@ class PluginRegistry:
         self.registry_file = devbase_root / 'plugins.yml'
 
     def _load(self) -> dict:
-        """Load plugins.yml"""
+        """Load plugins.yml
+
+        空の登録を返すのはファイルが無いときだけ。読めないファイルを空とみなすと、続く
+        保存と同期が登録と symlink を失わせるため、PluginError で止める (#589)。
+        """
         if not self.registry_file.exists():
             return {'repositories': [], 'installed_plugins': []}
         try:
             with open(self.registry_file) as f:
                 data = yaml.safe_load(f)
-            return data if isinstance(data, dict) else {'repositories': [], 'installed_plugins': []}
-        except yaml.YAMLError as e:
-            logger.warning("Failed to parse %s: %s", self.registry_file, e)
-            return {'repositories': [], 'installed_plugins': []}
+        except (OSError, ValueError, yaml.YAMLError) as e:
+            raise self._unreadable(e) from e
+        if not isinstance(data, dict):
+            raise self._unreadable("最上位が辞書ではありません")
+        return data
+
+    def _unreadable(self, reason: object) -> PluginError:
+        return PluginError(
+            f"{self.registry_file} を読めません: {reason}\n"
+            "登録を失わないよう、このファイルは変えていません。直してからやり直してください。"
+        )
 
     def _save(self, data: dict) -> None:
         """Save plugins.yml (atomic write via temp file + rename)"""

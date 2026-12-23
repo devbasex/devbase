@@ -243,11 +243,13 @@ def sync_projects(registry: PluginRegistry, verbose: bool = True) -> int:
     Returns:
         Number of symlinks created
     """
+    # symlink を消す前に読む。plugins.yml を読めずに止まるとき、symlink を残すため (#589)
+    installed = registry.list_installed()
+
     projects_dir = registry.get_projects_dir()
     projects_dir.mkdir(exist_ok=True)
     real_projects = _reset_projects_dir(projects_dir)
 
-    installed = registry.list_installed()
     if not installed:
         if verbose:
             logger.info("No plugins installed")

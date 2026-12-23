@@ -5,6 +5,7 @@ import os
 import pytest
 import yaml
 
+from devbase.commands.status import _print_plugin_section
 from devbase.errors import PluginError
 from devbase.plugin.models import InstalledPlugin, RegisteredRepository
 from devbase.plugin.registry import PluginRegistry
@@ -72,6 +73,28 @@ def test_unreadable_registry_keeps_file_and_symlinks(unreadable, operation):
     assert unreadable.registry_file.read_bytes() == CONFLICTED
     links = {p.name: os.readlink(p) for p in unreadable.get_projects_dir().iterdir()}
     assert links == {'app': '../plugins/old/projects/app'}
+
+
+@pytest.mark.parametrize('content', [
+    b'',                          # 書き込みの途中で切れて空になった形
+    b'- name: old\n',             # 最上位が辞書でない
+    b'repositories: \xff\xfe\n',  # 文字として読めない
+], ids=['empty', 'not_mapping', 'not_text'])
+@pytest.mark.parametrize('operation', OPERATIONS.values(), ids=OPERATIONS.keys())
+def test_other_unreadable_contents_stop_without_changes(unreadable, operation, content):
+    unreadable.registry_file.write_bytes(content)
+
+    with pytest.raises(PluginError, match='plugins.yml'):
+        operation(unreadable)
+
+    assert unreadable.registry_file.read_bytes() == content
+    assert (unreadable.get_projects_dir() / 'app').is_symlink()
+
+
+def test_status_reports_unreadable_registry(unreadable, caplog):
+    _print_plugin_section(unreadable.devbase_root)
+
+    assert str(unreadable.registry_file) in caplog.text
 
 
 def test_missing_registry_is_treated_as_empty(tmp_path):
