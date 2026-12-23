@@ -24,7 +24,7 @@ def _group_env(monkeypatch):
 
 
 class FailingManager(SnapshotManager):
-    """控えのコマンドの代わり。``fail`` が None なら成功し、"tar" か "meta" ならそこで失敗する。"""
+    """控えのコマンドの代わり。``fail`` が None なら成功し、"tar"・"meta"・"record" ならそこで失敗する。"""
 
     fail: str | None = None
 
@@ -36,12 +36,17 @@ class FailingManager(SnapshotManager):
             # 同じ名前のディレクトリを置き、続く meta.yml の書き込みを OSError で失敗させる
             (snap_dir / SNAP_META_FILE).mkdir()
 
+    def _save_metadata(self, meta):
+        if self.fail == "record":
+            raise OSError("snapshot.yml is not writable")
+        super()._save_metadata(meta)
+
 
 def _files(root: Path) -> dict:
     return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
-@pytest.mark.parametrize("fail", ["tar", "meta"])
+@pytest.mark.parametrize("fail", ["tar", "meta", "record"])
 def test_failed_new_generation_removes_only_its_own_directory(tmp_path, fail):
     mgr = FailingManager(tmp_path)
     mgr.create(name="old")
