@@ -8,7 +8,8 @@
 #   tmux-session go   [-c 端末] <セッション>      移る。そのセッションの他の端末は外す
 #   tmux-session peek [-n 行数] <セッション>      attach せずに端末・プロセス・画面を見る
 #   tmux-session kill [-n] [-f] [-c 端末] <セッション>...  attach・実行中を問わず落とす
-#   tmux-session menu                             セッションの一覧を開く (prefix S と同じ, #270)
+#   tmux-session menu [-S ソケット]               セッションの一覧を開く (prefix S と同じ, #270)
+#                                                 ほかの tmux サーバもあれば、先にサーバを選ぶ (#583)
 #   tmux-session menu -c 端末 <セッション>        prefix S の一覧から呼ばれるメニュー
 #
 # tmux-go / tmux-peek / tmux-kill / tmux-menu という名前 (symlink) で呼ぶと、そのサブコマンドになる。
@@ -46,9 +47,11 @@ usage() {
   tmux-session kill [-n] [-f] [-c 端末] <セッション>...
       attach・実行中を問わず落とす。-n は落とさずに予定を出す。
       自分の pane があるセッションは -f が無ければ落とさない。
-  tmux-session menu
+  tmux-session menu [-S ソケット]
       セッションの一覧を開く (prefix S と同じ)。選ぶと下のメニューが出る。
       tmux の外では attach して一覧を出す。
+      ほかの tmux サーバ (tmux -L 名前) もあれば、先にサーバの一覧を出す。
+      -S: サーバの一覧を出さず、そのソケットのサーバの一覧を開く (絶対パス)。
   tmux-session menu -c 端末 <セッション>
       移る・中身を見る・落とすのメニューを出す (prefix S の一覧から呼ばれる)。
 
@@ -79,8 +82,20 @@ if [ -z "$SUB" ]; then
 	shift
 fi
 
+# サーバの一覧で扱うソケットのパスの形。この範囲に収めることで、display-menu の項目の表示と
+# コマンドへ引用なしで埋め込める (-c の検査と同じ考え方)。名前の先頭の - は、display-menu が
+# 選べない項目として扱うため除く。
+safe_socket() {
+	case "$1" in
+	*[!A-Za-z0-9/._+@-]* | */-* | */) return 1 ;;
+	/*) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
 CLIENT=""
 HAVE_CLIENT=0
+SOCKET=""
 LINES_N=20
 DRY=0
 FORCE=0
@@ -94,6 +109,12 @@ while [ $# -gt 0 ]; do
 		[ $# -ge 2 ] || usage_error "-c に端末の名前が要ります"
 		CLIENT=$2
 		HAVE_CLIENT=1
+		shift 2
+		;;
+	menu:-S)
+		[ $# -ge 2 ] || usage_error "-S にソケットのパスが要ります"
+		safe_socket "$2" || usage_error "-S の値が使えるソケットのパスではありません: $2"
+		SOCKET=$2
 		shift 2
 		;;
 	peek:-n)
@@ -145,6 +166,7 @@ menu) [ "$LIST" = 1 ] || {
 	[ $# -eq 1 ] || usage_error "セッションは 1 つだけ指定してください"
 	;;
 esac
+[ -z "$SOCKET" ] || [ "$LIST" = 1 ] || usage_error "-S は -c やセッションと一緒に使えません"
 [ "$SUB" != menu ] || [ "$LIST" = 1 ] || [ "$HAVE_CLIENT" = 1 ] || usage_error "menu には -c が要ります"
 
 # 知らせの出し先。-c のときは端末の状態行へ出し、標準出力には何も出さない
@@ -168,8 +190,6 @@ fail() {
 }
 
 command -v tmux >/dev/null 2>&1 || fail "tmux が見つかりません"
-SESSIONS=$(tmux list-sessions -F '#{session_id} #{session_name}' 2>/dev/null) ||
-	fail "tmux サーバが起動していません"
 
 # 一覧を開く (prefix S と tmux-menu の共通の定義。/etc/tmux.conf の prefix S はここを呼ぶ)。
 # "%%%" は選んだセッションの =名前: に、" \ $ ; ~ を \ で守って置き換わる。'%%' だと ' を
@@ -178,18 +198,162 @@ SESSIONS=$(tmux list-sessions -F '#{session_id} #{session_name}' 2>/dev/null) ||
 # ため、定義はこのスクリプトに置く。
 # 出す pane は TMUX_PANE で決める。prefix S は run-shell に TMUX_PANE=#{pane_id} を渡す
 # (run-shell の中には TMUX_PANE が無く、-t が無いと直近に操作された別の端末に出ることがある)。
-if [ "$LIST" = 1 ]; then
+# 引数は、tmux の外から繋ぐサーバの指定 (-S ソケット)。無ければ tmux の既定のサーバ。
+# NOTICE があれば、一覧を出した端末の状態行へ 5 秒 (キーを押せばそこまで) 出す。
+NOTICE=""
+open_tree() {
 	TREE_TEMPLATE='run-shell -t "%%%" "tmux-session menu -c #{q:client_name} #{q:session_id}"'
-	if [ -n "${TMUX:-}" ]; then
-		if [ -n "${TMUX_PANE:-}" ]; then
-			exec tmux choose-tree -t "$TMUX_PANE" -Zs -O name "$TREE_TEMPLATE"
-		fi
-		exec tmux choose-tree -Zs -O name "$TREE_TEMPLATE"
+	if [ -z "${TMUX:-}" ]; then
+		# tmux の外: attach 先は tmux の既定 (端末の繋がっていないセッションを優先し、
+		# その中で直近のもの)。attach した画面に一覧を出す。
+		set -- "$@" attach-session \; choose-tree
+	elif [ -n "${TMUX_PANE:-}" ]; then
+		set -- choose-tree -t "$TMUX_PANE"
+	else
+		set -- choose-tree
 	fi
-	# tmux の外: attach 先は tmux の既定 (端末の繋がっていないセッションを優先し、
-	# その中で直近のもの)。attach した画面に一覧を出す。
-	exec tmux attach-session \; choose-tree -Zs -O name "$TREE_TEMPLATE"
+	set -- "$@" -Zs -O name "$TREE_TEMPLATE"
+	[ -z "$NOTICE" ] || set -- "$@" \; display-message -d 5000 "$NOTICE"
+	exec tmux "$@"
+}
+
+# ソケットの置き場をシンボリックリンクの無い形にする。tmux も TMUX_TMPDIR を同じ形にして使う
+# (macOS の /tmp は /private/tmp)。同じサーバを 2 つに数えないため、比べる前に通す。
+real_socket() {
+	dir=$(cd -P "$(dirname "$1")" 2>/dev/null && pwd -P) || dir=$(dirname "$1")
+	printf '%s/%s\n' "$dir" "$(basename "$1")"
+}
+
+# 自分の持ち物か。他人の置いたソケットへ繋ぐと、相手のサーバの言うとおりに端末を渡すため、
+# 繋ぐ前に確かめる。
+is_mine() {
+	# -O は POSIX に無いが、dash にも macOS の sh (bash 3.2) にもある。
+	# shellcheck disable=SC3067
+	[ -O "$1" ]
+}
+
+# ソケットのサーバのセッションの数。サーバが終わって残ったソケットと、ASK_LIMIT 秒以内に
+# 答えないサーバは 0。tmux は自分の標準出力をサーバへ渡すため、$(…) で直に受けると、tmux を
+# 打ち切っても止まったサーバがパイプを握り続けて終わらない。間に perl を挟み、数だけを受ける
+# (macOS に timeout は無い)。perl も無ければ 0 になり、1 段目を出さないだけで済む。
+ASK_LIMIT=2
+count_sessions() {
+	perl -e '
+		my $limit = shift;
+		my $pid = open(my $out, "-|", @ARGV) or exit 1;
+		$SIG{ALRM} = sub { kill "KILL", $pid; exit 1 };
+		alarm $limit;
+		my @ids = <$out>;
+		close($out) or exit 1;
+		print scalar(@ids), "\n";
+	' "$ASK_LIMIT" tmux -S "$1" list-sessions -F '#{session_id}' </dev/null 2>/dev/null || echo 0
+}
+
+# 1 段目を出す端末の行数。tmux の外では attach する前に決めるため、端末に聞く
+# (大きさの無い端末を tmux は 24 行として扱う)。端末が無ければ 0。
+menu_height() {
+	if [ -z "${TMUX:-}" ]; then
+		rows=$(stty size 2>/dev/null) || rows=""
+		rows=${rows%% *}
+		[ "$rows" != 0 ] || rows=24
+	elif [ -n "${TMUX_PANE:-}" ]; then
+		rows=$(tmux display-message -p -t "$TMUX_PANE" '#{client_height}' 2>/dev/null) || rows=""
+	else
+		rows=$(tmux display-message -p '#{client_height}' 2>/dev/null) || rows=""
+	fi
+	echo "${rows:-0}"
+}
+
+# サーバの一覧 (1 段目, #583) を出す。引数は「ソケット 数」の並び。HERE は一覧を出すサーバ。
+# 端末は 1 つのサーバにしか繋がらないため、HERE 以外を選んだときは、tmux の中なら popup の中に
+# 入れ子で繋ぎ、外なら detach-client -E で端末ごと繋ぎ替える。
+# 項目のコマンドの #{pane_id} は、display-menu が項目を作るときに展開する。
+# display-menu は、項目と上下の枠が端末の高さに収まらないと何も出さずに終わる。そのときは
+# HERE の一覧を開き、収まらないことを知らせる。
+open_servers() {
+	if [ "$(($# / 2 + 2))" -gt "$(menu_height)" ]; then
+		NOTICE="$(($# / 2)) サーバの一覧が端末に収まりません。他へは tmux-menu -S <ソケット>"
+		open_tree -S "$HERE"
+	fi
+	n=$#
+	while [ "$n" -gt 0 ]; do
+		sock=$1
+		label="$(basename "$1")  $2 セッション"
+		shift 2
+		n=$((n - 2))
+		open="tmux-session menu -S $sock"
+		if [ "$sock" = "$HERE" ]; then
+			item="run-shell \"TMUX_PANE=#{pane_id} $open\""
+		elif [ -n "${TMUX:-}" ]; then
+			item="display-popup -E -w 90% -h 90% \"$open\""
+		else
+			item="detach-client -E \"$open\""
+		fi
+		set -- "$@" "$label" '' "$item"
+	done
+	set -- -T '#[align=centre]tmux サーバ' "$@"
+	if [ -z "${TMUX:-}" ]; then
+		# attach した端末は直後に大きさを知らせ、tmux はそのときメニューを閉じる。知らせが
+		# 済んでから出すため、少し待つ。項目に ' は無いので '…' で囲んで 1 つの文字列にする。
+		menu=display-menu
+		for arg in "$@"; do
+			menu="$menu '$arg'"
+		done
+		exec tmux -S "$HERE" attach-session \; run-shell -b -d 0.3 -C "$menu"
+	elif [ -n "${TMUX_PANE:-}" ]; then
+		exec tmux display-menu -t "$TMUX_PANE" "$@"
+	fi
+	exec tmux display-menu "$@"
+}
+
+if [ "$LIST" = 1 ]; then
+	SOCKET_DIR=${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)
+	# 自分のサーバ: tmux の中なら今のサーバ (TMUX は「ソケット,pid,番号」)、外なら default。
+	if [ -n "${TMUX:-}" ]; then
+		OWN=$(real_socket "${TMUX%,*,*}")
+	else
+		OWN=$(real_socket "$SOCKET_DIR/default")
+	fi
+
+	if [ -n "$SOCKET" ]; then
+		SOCKET=$(real_socket "$SOCKET")
+		[ ! -e "$SOCKET" ] || is_mine "$SOCKET" || fail "自分の tmux サーバのソケットではありません: $SOCKET"
+		[ "$(count_sessions "$SOCKET")" -gt 0 ] || fail "tmux サーバが起動していません: $SOCKET"
+		[ "$SOCKET" = "$OWN" ] || unset TMUX TMUX_PANE
+		open_tree -S "$SOCKET"
+	fi
+
+	HERE=""
+	OTHERS=0
+	OWN_DONE=0
+	set --
+	for sock in "$OWN" "$SOCKET_DIR"/*; do
+		[ -S "$sock" ] || continue
+		is_mine "$sock" || continue
+		sock=$(real_socket "$sock")
+		if [ "$sock" = "$OWN" ]; then
+			[ "$OWN_DONE" = 0 ] || continue
+			OWN_DONE=1
+		else
+			# ディレクトリが他人の物なら、中のソケットを差し替えられるため、自分のサーバだけを扱う。
+			is_mine "$SOCKET_DIR" || continue
+		fi
+		safe_socket "$sock" || continue
+		count=$(count_sessions "$sock")
+		[ "$count" -gt 0 ] || continue
+		[ -n "$HERE" ] || HERE=$sock
+		[ "$sock" = "$OWN" ] || OTHERS=1
+		set -- "$@" "$sock" "$count"
+	done
+	# 自分のサーバのパスを埋め込めないときも、1 段目を出さずに自分のサーバの一覧を開く。
+	if [ "$OTHERS" = 1 ] && safe_socket "$OWN"; then
+		open_servers "$@"
+	fi
 fi
+
+SESSIONS=$(tmux list-sessions -F '#{session_id} #{session_name}' 2>/dev/null) ||
+	fail "tmux サーバが起動していません"
+[ "$LIST" = 0 ] || open_tree
 
 if [ "$HAVE_CLIENT" = 1 ]; then
 	tmux list-clients -F '#{client_name}' | grep -Fqx -- "$CLIENT" ||
