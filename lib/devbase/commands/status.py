@@ -4,6 +4,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+from devbase.errors import PluginError
 from devbase.log import get_logger
 from devbase.plugin.registry import PluginRegistry
 from devbase.plugin.syncer import discover_projects
@@ -236,6 +237,8 @@ def _print_plugin_section(devbase_root: Path) -> None:
             print("[プラグイン]")
             for p in plugins:
                 print(f"  {p['name']:<24}{p['project_count']} projects")
+    except PluginError as e:
+        logger.warning("%s", e)
     except Exception:
         logger.debug("プラグイン情報の取得に失敗しました", exc_info=True)
 
