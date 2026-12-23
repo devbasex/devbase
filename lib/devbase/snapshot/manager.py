@@ -12,7 +12,7 @@ from typing import NamedTuple, Optional
 
 import yaml
 
-from devbase.errors import DevbaseError, SnapshotCommandError, SnapshotError
+from devbase.errors import DevbaseError, DockerError, SnapshotCommandError, SnapshotError
 from devbase.log import get_logger
 from devbase.snapshot.exclude import canonical, resolve_excludes, tar_exclude_args
 from devbase.utils.names import is_single_segment_name
@@ -21,6 +21,7 @@ from devbase.volume.manager import (
     LEGACY_GROUP_VOLUME,
     SHARED_VOLUME_PREFIX,
     get_group_volume,
+    running_container_problems,
 )
 
 logger = get_logger(__name__)
@@ -537,6 +538,7 @@ class SnapshotManager:
         # 控えも復元も行わない。
         volumes = self.snapshot_volumes(snap_dir)
         logger.info("復元先のボリューム: %s", ', '.join(volumes.values()))
+        self._reject_volumes_in_use(volumes)
 
         # 復元前に、書き戻す組の今の状態を自動バックアップする。
         # 失敗時は None になり、案内で「戻せる」と書かない。
@@ -574,6 +576,27 @@ class SnapshotManager:
         if not full_archive.exists():
             raise SnapshotError(f"フルバックアップが見つかりません: {full_archive}")
         return snap_dir
+
+    @staticmethod
+    def _reject_volumes_in_use(volumes: dict) -> None:
+        """復元先を付けた稼働中のコンテナがあるか、確かめられなければ止める (#587)。
+
+        共通ボリュームは全プロジェクトのコンテナが付けるため、別のグループの世代を
+        戻すときも、動いているコンテナの設定が消えて入れ替わる。
+
+        ``devbase down`` は :meth:`rotate` も行い、これから戻す世代を消し得るので、
+        世代を減らさない止め方を添える。
+        """
+        try:
+            problems = running_container_problems(volumes.values())
+        except DockerError as e:
+            raise SnapshotError(f"{e}。復元せずに止めました") from e
+        if problems:
+            raise SnapshotError('\n'.join([
+                "復元先のボリュームが使われているため、復元せずに止めました",
+                *problems,
+                "devbase down は古い世代も消します。戻したい世代が保持の数から外れるときは、"
+                "代わりに docker stop <コンテナ名> で止めてください"]))
 
     def _apply_incrementals(self, snap_dir: Path, point: int | None, volumes: dict,
                             pre_restore_name: Optional[str], skipped_renames: list) -> None:

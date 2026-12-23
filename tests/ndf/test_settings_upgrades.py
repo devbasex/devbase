@@ -15,13 +15,21 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 NDF_DIR = REPO_ROOT / ".ndf"
 BEFORE_DIR = Path(__file__).resolve().parent / "data" / "before"
 
-# Issue #580 の表の項目のうち、人の承認が要らないもの（この Issue の中で対応か記録まで済ませる）
+# Issue #580 の表の項目のうち、人の承認が要らないもの
 ITEMS = ["regenerate", "worktree-deps"]
-# 人の承認が要る項目と、その設定のキー。人が決めるまで、設定も記録も書かない（Issue #580 の決まり）
-APPROVAL_ITEMS = {
-    "boundary-paths": ("pace", "boundary_paths"),
-    "phase": ("project", "phase"),
-    "verify-environments": ("verify", "environments"),
+# 人の承認が要る項目と、オーナーが 2026-12-22 に決めた結果の記録（Issue #580 の「ndf supervisor の追記」）
+DECIDED_STATES = {
+    "boundary-paths": "done",
+    "phase": "done",
+    "verify-environments": "declined",
+}
+# 触れる変更が人の承認を待つ所として、オーナーが決めた 5 か所
+BOUNDARY_PATHS = {
+    "containers/base/**",
+    "install.sh",
+    "lib/devbase/snapshot/**",
+    "lib/devbase/volume/**",
+    "lib/devbase/env/**",
 }
 DONE_STATES = {"done", "declined", "not_applicable"}
 # NDF が自分で書く解析の記録（利用者の値ではない）は比べない
@@ -72,16 +80,23 @@ def test_settings_before_upgrade_are_kept(name):
     assert changed == [], f"{name} の対応の前の値が変わった: {changed}"
 
 
-@pytest.mark.parametrize("item", sorted(APPROVAL_ITEMS))
-def test_approval_item_is_not_written_before_decision(item):
+@pytest.mark.parametrize("item", sorted(DECIDED_STATES))
+def test_approved_item_is_recorded_as_decided(item):
     record = json.loads((NDF_DIR / "upgrades.json").read_text(encoding="utf-8"))
     entry = record["items"].get(item)
-    if entry is not None:
-        # 人が決めた後の記録は、ほかの項目と同じ形を満たす
-        assert entry["state"] in DONE_STATES
-        if entry["state"] == "declined":
-            assert entry.get("reason"), f"{item} を行わない理由が無い"
-        return
+    assert entry is not None, f"{item} が .ndf/upgrades.json に記録されていない"
+    assert entry["state"] == DECIDED_STATES[item]
+    if entry["state"] == "declined":
+        assert entry.get("reason"), f"{item} を行わない理由が無い"
+
+
+def test_phase_is_early():
     settings = json.loads((NDF_DIR / "project.json").read_text(encoding="utf-8"))
-    with pytest.raises(KeyError):
-        _lookup(settings, APPROVAL_ITEMS[item])
+    assert settings.get("phase") == "early"
+
+
+def test_boundary_paths_are_the_approved_ones():
+    pace = NDF_DIR / "pace.json"
+    assert pace.is_file(), "boundary_paths を書く .ndf/pace.json が無い"
+    paths = json.loads(pace.read_text(encoding="utf-8")).get("boundary_paths", [])
+    assert sorted(paths) == sorted(BOUNDARY_PATHS)

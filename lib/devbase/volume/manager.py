@@ -3,7 +3,7 @@
 import os
 import re
 import subprocess
-from typing import Optional
+from typing import Callable, Iterable, Optional
 
 from devbase.env import keys
 from devbase.errors import DevbaseError, DockerError
@@ -175,6 +175,41 @@ def find_legacy_vscode_volumes() -> list[str]:
         return []
     names = {line.strip() for line in result.stdout.splitlines()}
     return sorted(n for n in names if _LEGACY_VSCODE_VOLUME_RE.match(n))
+
+
+def running_container_problems(
+        volumes: Iterable[str],
+        run: Optional[Callable[..., subprocess.CompletedProcess]] = None) -> list[str]:
+    """``volumes`` を付けた稼働中のコンテナを調べ、止める理由をボリュームごとに返す。
+
+    ボリュームの中身を書き換える操作 (移行・スナップショットの復元) の前提の検査に使う。
+    空のリストは、使うコンテナが無いと確かめられたことを表す。
+
+    Args:
+        run: ``subprocess.run`` の代わりに呼ぶもの
+
+    Raises:
+        DockerError: 確かめられなかった場合 (使うコンテナが無いことと区別する)
+    """
+    # 既定の値は呼ぶときに引く (定義時に束ねると差し替えが効かない)
+    run = run if run is not None else subprocess.run
+    problems = []
+    for volume in volumes:
+        try:
+            result = run(['docker', 'ps', '--filter', f'volume={volume}',
+                          '--format', '{{.Names}}'],
+                         capture_output=True, text=True, check=False)
+        except FileNotFoundError as e:
+            raise DockerError(f"docker コマンドが見つかりません: {e}") from e
+        if result.returncode != 0:
+            raise DockerError(
+                f"稼働中のコンテナを確かめられません: {(result.stderr or '').strip()}")
+        users = (result.stdout or '').split()
+        if users:
+            problems.append(
+                f"{volume} を使うコンテナが動いています: {', '.join(users)}。"
+                "devbase down で止めてから打ち直してください")
+    return problems
 
 
 class VolumeManager:

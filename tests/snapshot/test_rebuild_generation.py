@@ -33,6 +33,8 @@ from devbase.snapshot.manager import (
 
 from .fake_tar import write_backup_outputs
 
+pytestmark = pytest.mark.usefixtures("no_running_containers")
+
 DEFAULTS = sorted(DEFAULT_EXCLUDES)
 REBUILT = "rebuilt"
 

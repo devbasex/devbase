@@ -40,6 +40,8 @@ from devbase.snapshot.manager import (
 
 from .test_backup_real_tar import LocalTarManager, _has_gnu_tar, _members
 
+pytestmark = pytest.mark.usefixtures("no_running_containers")
+
 _ARCHIVE_RE = re.compile(r"-o /backup/([^\s;]+)")
 _SNAR_RE = re.compile(r"--listed-incremental=/backup/([^\s;]+)")
 

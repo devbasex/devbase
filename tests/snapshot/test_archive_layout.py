@@ -30,6 +30,8 @@ from devbase.snapshot.manager import (
 
 from .fake_tar import write_backup_outputs
 
+pytestmark = pytest.mark.usefixtures("no_running_containers")
+
 
 @pytest.fixture(autouse=True)
 def _group_env(monkeypatch):
