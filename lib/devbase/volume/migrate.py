@@ -26,6 +26,7 @@ from devbase.volume.manager import (
     LEGACY_GROUP_VOLUME,
     VolumeManager,
     get_group_volume,
+    running_container_problems,
     validate_account_group,
 )
 
@@ -108,13 +109,6 @@ class VolumeMigration:
     def _volume_exists(self, name: str) -> bool:
         return self._docker('volume', 'inspect', name).returncode == 0
 
-    def _running_users(self, name: str) -> List[str]:
-        result = self._docker('ps', '--filter', f'volume={name}', '--format', '{{.Names}}')
-        if result.returncode != 0:
-            raise VolumeMigrationError(
-                f"稼働中のコンテナを確かめられません: {(result.stderr or '').strip()}")
-        return [line for line in (result.stdout or '').splitlines() if line.strip()]
-
     def _top_entries(self, name: str) -> List[str]:
         result = self._helper([f'{name}:/vol:ro'], 'ls', '-A', '/vol')
         if result.returncode != 0:
@@ -137,14 +131,7 @@ class VolumeMigration:
     # -- 検査と実行 ---------------------------------------------------------
 
     def _running_problems(self) -> List[str]:
-        problems = []
-        for name in (self.source, self.target):
-            users = self._running_users(name)
-            if users:
-                problems.append(
-                    f"{name} を使うコンテナが動いています: {', '.join(users)}。"
-                    "devbase down で止めてから打ち直してください")
-        return problems
+        return running_container_problems((self.source, self.target), self._run)
 
     def check(self) -> MigrationCheck:
         """前提を確かめる。先へは書かない (無い先を作らない)"""

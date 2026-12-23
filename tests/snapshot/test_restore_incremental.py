@@ -27,9 +27,12 @@ from devbase.errors import SnapshotCommandError, SnapshotError
 from devbase.snapshot.manager import (
     SnapshotManager, chunk_paths, rename_only_failure, rename_targets,
 )
+from devbase.volume.manager import running_container_problems
 from tests.conftest import HOST_DOCKER_ENV
 
 from .fake_tar import write_backup_outputs
+
+pytestmark = pytest.mark.usefixtures("no_running_containers")
 
 @pytest.fixture(autouse=True)
 def _clean_group_env(monkeypatch):
@@ -443,6 +446,9 @@ def throwaway_volume(monkeypatch):
     # subprocess ごとではなく環境そのものに積む
     for name, value in HOST_DOCKER_ENV.items():
         monkeypatch.setenv(name, value)
+    # 実の Docker で通すテストでは、稼働中のコンテナの検査も本物に戻す
+    monkeypatch.setattr("devbase.snapshot.manager.running_container_problems",
+                        running_container_problems)
     # 収集時ではなくこのテストを実行するときだけ Docker を叩く
     if not _docker_available():
         pytest.skip("Docker と devbase-snapshot:latest イメージが要る")

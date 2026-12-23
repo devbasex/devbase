@@ -33,6 +33,7 @@
 - 世代の場所の検証（`_safe_snap_dir`）。`create` / `restore` / `copy` / `delete` / `rotate` が共有する。
   `list` は `rotate` と同じ判定で不正なエントリを一覧から外す
 - 世代の作り直し（既にある世代のディレクトリへ full を作るときの手順・失敗の扱い・作り直しの途中の世代の復元の拒否）
+- 復元の前の、復元先のボリュームを付けた稼働中のコンテナの検査
 - ログの文言
 
 含まない:
@@ -41,7 +42,7 @@
   系列に入り、同じ規則で消える。`pre-restore-*` は復元する世代の対象ボリュームの組で作られるため、
   復元した世代と同じ系列に入り、その系列の最新の世代になる（次の自動スナップショットはそこへ差分を積む）。
   名前付きの世代・`copy` の世代を守る仕組みは持たない。長く残す世代は `backups/` の外へ複製する
-- 復元の対象・順序・失敗時の案内（作り直しの途中の印を持つ世代を復元の前に止めることを除く）
+- 復元の対象・順序・失敗時の案内（作り直しの途中の印を持つ世代と、復元先のボリュームが使われているときに、復元の前に止めることを除く）
 - `devbase snapshot list` / `devbase status` の表示（場所が不正なエントリを外すことを除く）。`status` の「最新」は `snapshot.yml` の最後の
   エントリ（最も新しく**作られた**世代）で、直前に差分を積んだ世代とは一致しないことがある
 - 保持をバイト数で制限すること
@@ -68,6 +69,7 @@
 | 最小間隔の元 | 同 `last_snapshot_time(volumes=None)` | 渡された組の系列の世代のアーカイブの mtime の最大を返す |
 | 保持 | 同 `rotate(keep, max_total)` と、副作用の無い `_rotation_plan` | 削除候補を決め、場所を検証してから消す |
 | 世代の作り直し | 同 `_create_full` / `_has_previous_files` / `checked_backup_command` / `_install_rebuilt_full` / `_replace_snap_meta` / `_discard_rebuild_temps`、`restore`（印の検査）。仮の名前は定数 `FULL_ARCHIVE_TMP`・`SNAR_FILE_TMP`・`META_FILE_TMP`、印は `REBUILDING_KEY` | 前のファイルを持つ世代へ full を作るとき、仮の名前へ控えてから決まった順で入れ替える。作り直しの途中の印を持つ世代の復元を止める（下の「世代の作り直し」） |
+| 復元先を使うコンテナの検査 | 同 `_reject_volumes_in_use`。調べるのは移行と共有の `lib/devbase/volume/manager.py` の `running_container_problems` | 復元先のボリュームを付けた稼働中のコンテナがあれば復元を止める（下の「復元先を使う稼働中のコンテナ」） |
 | 世代の場所の検証 | 同 `_safe_snap_dir` | 名前・シンボリックリンク・`backups/` の外を `SnapshotError` で止める |
 | 差分の作成 | 同 `_create_incremental` / `_reject_blocked_incremental` / `checked_backup_command` / `_install_incremental` / `_complete_pending_incremental` / `_discard_incremental_temps` / `_record_incremental`。仮のファイルの削除は作り直しと共有の `_discard_temps`。仮の名前は定数 `INCR_ARCHIVE_TMP`・`SNAR_FILE_TMP`、組の snar は `snar_pending_name`・`SNAR_PENDING_GLOB` | 既存の世代へ差分を積むとき、世代の snar の写しと仮の名前の差分へ控え、成功してから差分 → snar の順に改名で置く。置き終えなかった組は次の差分の作成が先に揃える（下の「差分の作成」） |
 | 自動スナップショット | `lib/devbase/commands/container.py` の `_auto_snapshot` / `_should_skip_by_interval` | 最小間隔を系列で判定し、判定の結果に従って `create` と `rotate()` を呼ぶ |
@@ -457,6 +459,21 @@ zstd は既にある `full.tar.zst` を上書きしない。仮の名前と空�
 （用語の表の「復元前バックアップ」）。復元する世代がその名前の世代そのものでも、展開するのは打つ前のその世代の中身であり、
 同じ秒に復元を 2 回打つと復元前バックアップが 2 つ残る。
 
+### 復元先を使う稼働中のコンテナ
+
+`restore` は復元先のボリュームの直下をすべて消してから書き戻す。復元先には共通ボリューム `devbase_home_ubuntu` が
+入るため、どのグループの世代を戻しても、別のグループのプロジェクトのコンテナに影響する。
+
+- 復元する世代の対象ボリュームの組を読んだ後、復元前バックアップと消去の前に、組のボリュームごとに
+  `docker ps --filter volume=<ボリューム>` で稼働中のコンテナを調べる。1 つでもあれば、ボリュームとコンテナの名前を挙げ、
+  `devbase down` を案内して `SnapshotError` で止まる。復元前バックアップは作らず、ボリュームは変えない
+- `devbase down` は `rotate()` も呼び、これから復元する世代を消し得る（手動の `create` で保持の数を超えた後に、最も古い世代を
+  戻すときなど）。そのため、世代を減らさない `docker stop <コンテナ名>` での止め方も同じエラーで案内する
+- 稼働中のコンテナを確かめられない（`docker ps` の失敗・`docker` が無い）ときも、同じく何もせずに止まる
+- 承知のうえで進めるオプションは持たない。動いているプロセスの書き込みが戻した中身と混ざり、復元の結果を保証できないため
+- 止まっているコンテナは妨げない
+- 調べるのは 1 回で、調べた後に起動したコンテナは拾わない。復元が終わるまで起動しないことを利用者の文書に書く
+
 ## データ・設定
 
 **形は変えていない。** 移行は無く、変更前の devbase も同じファイルを読める。各世代の `meta.yml` に
@@ -516,6 +533,8 @@ zstd は既にある `full.tar.zst` を上書きしない。仮の名前と空�
 | 世代の作り直しの控えのコマンドが失敗（tar の終了コードが 2 以上、または zstd が 0 以外。`checked_backup_command`） | 仮の名前のファイルを消して `SnapshotError`（`Dockerでのtar操作に失敗しました: {stderr}`）→ CLI は終了コード 1。世代は打つ前のまま |
 | 世代の作り直しの入れ替えが失敗 | 仮の名前のファイルを消して `SnapshotError`（`世代 '{名前}' の作り直しを終えられませんでした: {理由}。もう一度 devbase snapshot create --name {名前} --full を打ってください`）→ CLI は終了コード 1 |
 | `meta.yml` に `rebuilding: true` を持つ世代の `restore` | 復元前バックアップを作らず、ボリュームを消さずに `SnapshotError`（`世代 '{名前}' は作り直しの途中で止まっているため復元できません。devbase snapshot create --name {名前} --full を打って作り直してください`）→ CLI は終了コード 1 |
+| 復元先のボリュームを付けた稼働中のコンテナがある `restore` | 復元前バックアップを作らず、ボリュームを消さずに `SnapshotError`（`復元先のボリュームが使われているため、復元せずに止めました` と、ボリュームごとに `{ボリューム} を使うコンテナが動いています: {名前}。devbase down で止めてから打ち直してください`、最後に `devbase down は古い世代も消します。戻したい世代が保持の数から外れるときは、代わりに docker stop <コンテナ名> で止めてください`）→ CLI は終了コード 1 |
+| `restore` で稼働中のコンテナを確かめられない | 同じく何もせずに `SnapshotError`（`{理由}。復元せずに止めました`）→ CLI は終了コード 1 |
 | 仮の名前のファイルを消せない | 警告 1 行で続ける。次の作り直しが控えの前に消す |
 | 差分の作成の控えのコマンドが失敗（tar の終了コードが 2 以上、または zstd が 0 以外。`checked_backup_command`） | 差分の作成の仮のファイルを消して `SnapshotError`（`Dockerでのtar操作に失敗しました: {stderr}`）→ `create` は終了コード 1、`devbase up` は警告 1 行で起動を続ける。世代と `snapshot.yml` は打つ前のまま |
 | 差分の作成の snar の写し・差分の改名・snar の改名が失敗（`OSError`） | 差分の作成の仮のファイルを消して `SnapshotError`（`世代 '{名前}' に差分を作れませんでした: {理由}`）→ 同上。snar の改名で止まったときだけ新しい差分が置かれ、snar は打つ前のまま |
@@ -663,6 +682,13 @@ CLI と TUI:
 - 組の snar を `snapshot.snar` へ置けなければ、docker を呼ばずに組の名前を含む `SnapshotError` で止まり、世代が変わらないこと
 - 世代の作り直しが組の snar も消すこと。組の snar の名前が `incr-*.tar.zst` の glob・`is_archive_file`・`_has_previous_files` に当たらないこと
 - 仮のファイルを消せないときに警告 1 行で続き、控えの失敗はその失敗の `SnapshotError` のまま返ること
+
+復元先を使う稼働中のコンテナ（`tests/snapshot/test_restore_running_containers.py`）:
+
+- 共通ボリュームとグループのボリュームのどちらを付けた稼働中のコンテナでも、`restore` が終了コード 1 でコンテナの名前と
+  `devbase down`・`docker stop` を示し、`docker run` を 1 回も呼ばず、復元前バックアップを作らないこと。無関係のコンテナは挙げないこと
+- 使うコンテナが無ければ、消去の前に調べたうえで復元が進むこと
+- `docker ps` が失敗したら、`docker run` を呼ばずに終了コード 1 で止まること
 
 ## 関連リンク
 

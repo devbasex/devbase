@@ -116,6 +116,8 @@ def test_restore_stops_when_a_running_container_uses_a_target_volume(
     errors = "\n".join(r.getMessage() for r in caplog.records if r.levelname == "ERROR")
     assert "proj-a-dev-1" in errors
     assert "devbase down" in errors
+    # devbase down はローテーションで戻す世代を消し得るので、減らさない止め方も伝える
+    assert "docker stop" in errors
     assert "proj-b-db-1" not in errors
 
 
@@ -131,6 +133,17 @@ def test_restore_checks_containers_before_clearing_and_proceeds_when_unused(root
 def test_restore_stops_when_running_containers_cannot_be_checked(root, docker):
     """稼働中のコンテナを確かめられなければ、確かめないまま消さずに止まる。"""
     docker.ps_fails = True
+
+    assert _restore(root) == 1
+
+    _assert_nothing_touched(root, docker)
+
+
+def test_restore_stops_when_docker_is_missing(root, docker, monkeypatch):
+    """``docker`` コマンドが無くても、例外を外へ出さずに同じく止まる。"""
+    def missing(cmd, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", cmd[0])
+    monkeypatch.setattr(subprocess, "run", missing)
 
     assert _restore(root) == 1
 
