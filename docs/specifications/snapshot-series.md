@@ -365,7 +365,7 @@ docker の前の `OSError` として分かれる。コンテナの中で `cp …
 
 `_create_full` は、世代に前のファイル（`full.tar.zst`・`snapshot.snar`・`incr-*.tar.zst` のどれか）があれば
 世代の作り直しとして控える（`_has_previous_files`）。無ければ本来の名前（`full.tar.zst`・`snapshot.snar`）へ直接控え、最後に
-`meta.yml` を書く（新しい世代の控えのコマンドと `meta.yml` はこの規則の前と同じ）。
+`meta.yml` を書く。どちらの控えのコマンドも `checked_backup_command` で包み、tar の終了コードが 2 以上なら失敗とする。
 
 作り直しになる場面は、`_create_full` を呼ぶ経路のうち、世代のディレクトリに前のファイルがあるものである。
 復元前バックアップ（`_backup_before_restore`）は毎回新しいディレクトリへ作るため、作り直しにならない。
@@ -378,7 +378,7 @@ docker の前の `OSError` として分かれる。コンテナの中で `cp …
 既にある名前への `--full` は拒まずに受け付ける。利用者の文書が名前付きの `--full` を例に挙げ、同じ名前で取り直す
 使い方を禁じていないためである。前の時点を残したい利用者は、別の名前で作るか、先に `snapshot copy` で写す。
 
-**判定を前のファイルの有無に置く理由**: 新しい世代の控えのコマンド・アーカイブ・`meta.yml` を 1 文字も変えずに済む。
+**判定を前のファイルの有無に置く理由**: 新しい世代のアーカイブと `meta.yml` を変えずに済む。
 `create` の `is_new` で分けると、snar の無い世代への差分の切り替えを拾えない。
 
 作り直しの手順:
@@ -389,7 +389,7 @@ docker の前の `OSError` として分かれる。コンテナの中で `cp …
    控えのコマンドは `checked_backup_command` で包み、tar の終了コードが 2 以上、または zstd の終了コードが
    0 以外のときに失敗とする。パイプ全体の終了コード（zstd のもの）だけでは判定しない。tar が読み取りで
    止まっても zstd は成功するため、パイプの終了コードだけで判定すると、壊れた控えで前の full と差分を消してしまう。
-   tar の 1（読む間にファイルが変わった）は、新しい世代へ直接控えるときと同じく通す
+   tar の 1（読む間にファイルが変わった）は通す。新しい世代へ直接控えるときも同じ判定を使う
 3. 控えが成功したら `_install_rebuilt_full` が次の順に 1 つずつ入れ替える。改名は同じディレクトリの中の
    `os.replace` で、ファイルを写さない
    1. 差分の組の snar（`snapshot.snar.pending-NNN`）と `snapshot.snar.bak` と `snapshot.snar` を消す
@@ -444,7 +444,8 @@ zstd は既にある `full.tar.zst` を上書きしない。仮の名前と空�
     `SnapshotError` で止める
 - 作り直しても `snapshot.yml` のエントリは 1 件のままで、`created_at` は変わらない
 - 前のファイルを持たない世代の full の作成（新しい名前・`devbase up` の新しい世代・復元前バックアップ）は、
-  控えのコマンド・アーカイブ・`meta.yml` がこの規則の前と同じで、作り直しの INFO を出さない
+  本来の名前へ直接控え、アーカイブと `meta.yml` の形がこの規則の前と同じで、作り直しの INFO を出さない。
+  控えのコマンドが失敗したら（tar が 2 以上、または zstd が 0 以外）、`meta.yml` と `snapshot.yml` に記録しない
 - 作り直しの間に `backups/<名前>/` が一時に使うディスクは、最大で前の世代の大きさと新しい full の大きさの和である
   （仮の名前のファイルを同じディレクトリに置き、改名で入れ替える）
 - 作り直した後は、その世代から前の時点へ戻す手段は無い
@@ -513,6 +514,8 @@ zstd は既にある `full.tar.zst` を上書きしない。仮の名前と空�
 | `rotate` の `keep` / `max_total` が 1 未満 | `SnapshotError`。何も消さず `snapshot.yml` も書かない |
 | `rotate` の候補が `_safe_snap_dir` を通らない | ディレクトリを消さず、一覧から外して警告。他の候補の削除は続ける |
 | `create` / `restore` / `copy` / `delete` の世代が `_safe_snap_dir` を通らない | `SnapshotError` → CLI は終了コード 1 |
+| 新しい世代の full の控えのコマンドが失敗（tar の終了コードが 2 以上、または zstd が 0 以外。`checked_backup_command`） | `SnapshotError`（`Dockerでのtar操作に失敗しました: {stderr}`）→ `create` は終了コード 1、`devbase up` は警告 1 行で起動を続ける。`meta.yml` と `snapshot.yml` に書かない。作りかけのファイルは `backups/<名前>/` に残り、一覧にもローテーションの対象にも入らない |
+| 復元前バックアップの控えのコマンドが失敗（同上） | 警告（`復元前バックアップに失敗しましたが続行します: {理由}`）を出し、作りかけのディレクトリを消して、控え無しで復元を続ける。続く展開も失敗したら、`SnapshotError` の文言で復元前の自動バックアップを作成できていないことを案内する |
 | 世代の作り直しの控えのコマンドが失敗（tar の終了コードが 2 以上、または zstd が 0 以外。`checked_backup_command`） | 仮の名前のファイルを消して `SnapshotError`（`Dockerでのtar操作に失敗しました: {stderr}`）→ CLI は終了コード 1。世代は打つ前のまま |
 | 世代の作り直しの入れ替えが失敗 | 仮の名前のファイルを消して `SnapshotError`（`世代 '{名前}' の作り直しを終えられませんでした: {理由}。もう一度 devbase snapshot create --name {名前} --full を打ってください`）→ CLI は終了コード 1 |
 | `meta.yml` に `rebuilding: true` を持つ世代の `restore` | 復元前バックアップを作らず、ボリュームを消さずに `SnapshotError`（`世代 '{名前}' は作り直しの途中で止まっているため復元できません。devbase snapshot create --name {名前} --full を打って作り直してください`）→ CLI は終了コード 1 |
@@ -542,7 +545,10 @@ zstd は既にある `full.tar.zst` を上書きしない。仮の名前と空�
   （失敗した回に `snapshot.snar` だけが進んでいた）。作りかけの `incr-NNN.tar.zst` が残った世代は、復元がそのアーカイブで止まる。
   どちらもファイルの形からは見分けられないため、見つける処理は持たない。作りかけの差分で復元が止まる世代は
   `devbase snapshot restore <名前> --point <その前の番号>` でその前の時点へ戻せる。欠けを避けるには新しい世代を作り直す
-- 新しい世代へ直接控える full の控えのコマンドは `checked_backup_command` で包まず、tar の失敗を zstd の成功が隠し得る
+- 控えのコマンドは、新しい世代・復元前バックアップ・世代の作り直し・差分の作成のどれも `checked_backup_command` で包み、
+  tar の致命的な失敗（終了コード 2 以上）を成功として記録しない
+- 新しい世代の full と復元前バックアップの tar の終了コードを見る前の devbase で作った世代は、tar の失敗で中身が欠けていても
+  成功として記録されていることがある。記録からは見分けられないため、見つける処理は持たない。欠けを避けるには新しい世代を作り直す
 
 ## テスト観点
 
@@ -621,8 +627,14 @@ CLI と TUI:
 - 復元する世代が同じ秒の `pre-restore-*` でも、展開の時点でその世代の full が打つ前の中身であること
 - 同じ秒に復元を 2 回打つと、復元前バックアップが 2 つ残ること
 - 作り直したときに、名前と除いた差分の本数を含む INFO が 1 行出ること
-- 前のファイルを持たない世代の `create`（`--full` の有無とも）の控えのコマンド・`meta.yml`・`snapshot.yml` がこの規則の前と同じで、
-  作り直しの INFO を出さないこと
+- 前のファイルを持たない世代の `create`（`--full` の有無とも）が `checked_backup_command` で包んだコマンドで本来の名前へ直接控え、
+  `meta.yml`・`snapshot.yml` がこの規則の前と同じで、作り直しの INFO を出さないこと
+
+tar の失敗（`tests/snapshot/test_full_tar_failure.py`。実の GNU tar と、必ず 0 で終わる zstd の代役で走らせる）:
+
+- tar が終了コード 2 で終わると、新しい世代・復元前バックアップ・世代の作り直し・差分の作成のどれも `snapshot.yml` に記録しないこと
+- 新しい世代の `create` が `SnapshotError` になること。tar の 1 では成功として記録すること
+- 復元前バックアップの tar と続く展開が失敗すると、警告と控えが無い旨の案内を出し、`pre-restore-*` を残さないこと
 
 実の GNU tar と zstd を使うテストは、どちらかが無ければ飛ぶ（CI の ubuntu では走る）。利用者の文書
 （[スナップショットガイド](../user/snapshot-guide.md)・[CLI リファレンス](../user/cli-reference/05-snapshot.md)）に、既にある世代の名前への

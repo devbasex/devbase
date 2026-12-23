@@ -1066,12 +1066,13 @@ class SnapshotManager:
 
     @staticmethod
     def checked_backup_command(command: str) -> str:
-        """``backup_command`` の終了コードに tar の失敗も載せる (世代の作り直しと差分の作成用)。
+        """``backup_command`` の終了コードに tar の失敗も載せる (full と差分のすべての控えで使う)。
 
         パイプの終了コードは zstd のものなので、tar が読み取りで止まっても成功に見える。
         作り直しはこの後で前の full と差分を消し、差分の作成はこの後で差分と snar を
-        世代へ置くため、tar の致命的な失敗 (2 以上) と zstd の失敗のどちらでも止める。
-        tar の 1 (読む間にファイルが変わった) は、新しい世代へ直接控えるときと同じく通す。
+        世代へ置き、復元前バックアップの後はボリュームを消す。欠けた控えを成功と扱わない
+        よう、tar の致命的な失敗 (2 以上) と zstd の失敗のどちらでも止める (#586)。
+        tar の 1 (読む間にファイルが変わった) は通す。
         """
         return (
             f"{command}; s=(\"${{PIPESTATUS[@]}}\"); "
@@ -1184,7 +1185,10 @@ class SnapshotManager:
         logger.info("フルバックアップを作成中: %s", name)
         if not self._has_previous_files(snap_dir):
             self._run_docker_tar(
-                snap_dir, 'backup', self.backup_command(FULL_ARCHIVE, volumes, excludes), volumes,
+                snap_dir, 'backup',
+                self.checked_backup_command(
+                    self.backup_command(FULL_ARCHIVE, volumes, excludes)),
+                volumes,
             )
             self._save_snap_meta(snap_dir, self._full_meta(name, volumes, excludes))
             return
