@@ -109,5 +109,6 @@
       "ci": "82692916cec70d18107b71d940a16750e451a76dc627015e82b8a3491027deca",
       "materials": "cf27ab6aa909f2257a66512fdd652d03ec01ad4a5e33aba1a8df75b5b83e62af"
     }
-  }
+  },
+  "phase": "early"
 }
