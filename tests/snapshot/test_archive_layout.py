@@ -155,8 +155,8 @@ def test_create_and_restore_go_through_the_helpers(tmp_path: Path):
     mgr.create(name="snap1")
     mgr.create(name="snap1")  # 差分
     backup_cmds = [c["command"] for c in mgr.calls if c["mode"] == "backup"]
-    assert backup_cmds[0] == SnapshotManager.backup_command(
-        FULL_ARCHIVE, mgr.volumes, mgr.excludes)
+    assert backup_cmds[0] == SnapshotManager.checked_backup_command(
+        SnapshotManager.backup_command(FULL_ARCHIVE, mgr.volumes, mgr.excludes))
     # 差分は写した仮の snar と仮の名前の差分へ控え、成功してから改名で置く (#466)
     assert backup_cmds[1] == SnapshotManager.checked_backup_command(
         SnapshotManager.backup_command(

@@ -1,6 +1,7 @@
 """plugins.yml が YAML として読めないときに、登録と symlink を失わないこと (#589)"""
 
 import os
+import textwrap
 
 import pytest
 import yaml
@@ -16,20 +17,20 @@ NEW_PLUGIN = InstalledPlugin(
     name='new', version='0.1.0', source='', installed_at='', path='plugins/new',
 )
 
-#: 登録済みの plugins.yml に Git の競合の印が残った形
-CONFLICTED = """\
-repositories:
-- name: old/repo
-  url: https://example.com/old/repo.git
-installed_plugins:
-<<<<<<< HEAD
-- name: old
-  version: 0.1.0
-=======
-- name: old
-  version: 0.2.0
->>>>>>> 登録の変更
-""".encode()
+#: 登録済みの plugins.yml に Git の競合の印が残った形（印を行頭に書くと git diff --check が衝突の残りとみなすので字下げする）
+CONFLICTED = textwrap.dedent("""\
+    repositories:
+    - name: old/repo
+      url: https://example.com/old/repo.git
+    installed_plugins:
+    <<<<<<< HEAD
+    - name: old
+      version: 0.1.0
+    =======
+    - name: old
+      version: 0.2.0
+    >>>>>>> 登録の変更
+""").encode()
 
 OPERATIONS = {
     'add_repository': lambda r: r.add_repository(NEW_REPO),

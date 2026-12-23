@@ -159,7 +159,7 @@ def test_incremental_after_rebuild_starts_from_one(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 新しい世代は今と同じ (受け入れ条件 9・I5)
+# 新しい世代は本来の名前へ直接控える (受け入れ条件 9・I5。tar の終了コードも見る #586)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("full", [False, True])
@@ -168,8 +168,8 @@ def test_new_generation_is_written_directly(tmp_path, caplog, full):
     with caplog.at_level(logging.INFO, logger="devbase"):
         mgr.create(name="g", full=full)
     [call] = mgr.calls
-    assert call["command"] == SnapshotManager.backup_command(
-        FULL_ARCHIVE, mgr.volumes, mgr.excludes)
+    assert call["command"] == SnapshotManager.checked_backup_command(
+        SnapshotManager.backup_command(FULL_ARCHIVE, mgr.volumes, mgr.excludes))
     assert _listing(_backups(tmp_path) / "g") == {FULL_ARCHIVE, SNAR_FILE, "meta.yml"}
     assert "作り直しました" not in caplog.text
 
