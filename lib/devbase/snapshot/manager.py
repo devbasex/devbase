@@ -417,16 +417,19 @@ class SnapshotManager:
 
         Returns:
             作成されたスナップショット名
+
+        Raises:
+            SnapshotError: 名前が不正か、控えに失敗した場合。新しい世代の失敗では、
+                この呼び出しで作ったディレクトリを消してから返す (#585)
         """
         if name is None:
             name = datetime.now().strftime('%Y%m%d-%H%M%S')
 
         snap_dir = self._safe_snap_dir(name)
-        is_new = not snap_dir.exists()
-
-        if is_new:
+        if not snap_dir.exists():
             snap_dir.mkdir(parents=True)
-            full = True  # 初回は常にフル
+            self._create_new_generation(name, snap_dir)
+            return name
 
         if full:
             self._create_full(name, snap_dir)
@@ -435,6 +438,32 @@ class SnapshotManager:
 
         self._update_global_metadata(name, snap_dir)
         return name
+
+    def _create_new_generation(self, name: str, snap_dir: Path) -> None:
+        """作ったばかりのディレクトリへ full を控えて記録する。失敗したら消す (#585)。
+
+        記録 (``snapshot.yml``) の失敗でも消す。エントリの無いディレクトリは、一覧にも
+        ローテーションにも載らずに残り続けるため。
+        """
+        try:
+            self._create_full(name, snap_dir)
+            self._update_global_metadata(name, snap_dir)
+        except Exception as e:
+            self._discard_created_dir(snap_dir, '新しい世代')
+            if isinstance(e, SnapshotError):
+                raise
+            raise SnapshotError(f"世代 '{name}' を作れませんでした: {e}") from e
+
+    @staticmethod
+    def _discard_created_dir(snap_dir: Path, what: str) -> None:
+        """この呼び出しで作った世代のディレクトリを消す。消せなければ場所を警告して続ける。
+
+        既にあった世代には使わない。
+        """
+        try:
+            shutil.rmtree(snap_dir)
+        except OSError as e:
+            logger.warning("%sの作りかけ %s を消せませんでした: %s", what, snap_dir, e)
 
     def list(self) -> list[dict]:
         """スナップショット一覧を返す。
@@ -638,11 +667,7 @@ class SnapshotManager:
             logger.warning("復元前バックアップに失敗しましたが続行します: %s", e)
             # 消すのはこの呼び出しで作ったディレクトリだけ。既にあった世代には触らない
             if snap_dir is not None:
-                try:
-                    shutil.rmtree(snap_dir)
-                except OSError as rm_error:
-                    logger.warning("復元前バックアップの作りかけ %s を消せませんでした: %s",
-                                   snap_dir, rm_error)
+                self._discard_created_dir(snap_dir, '復元前バックアップ')
             return None
         return name
 

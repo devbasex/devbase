@@ -531,7 +531,9 @@ zstd は既にある `full.tar.zst` を上書きしない。仮の名前と空�
 | `rotate` の `keep` / `max_total` が 1 未満 | `SnapshotError`。何も消さず `snapshot.yml` も書かない |
 | `rotate` の候補が `_safe_snap_dir` を通らない | ディレクトリを消さず、一覧から外して警告。他の候補の削除は続ける |
 | `create` / `restore` / `copy` / `delete` の世代が `_safe_snap_dir` を通らない | `SnapshotError` → CLI は終了コード 1 |
-| 新しい世代の full の控えのコマンドが失敗（tar の終了コードが 2 以上、または zstd が 0 以外。`checked_backup_command`） | `SnapshotError`（`Dockerでのtar操作に失敗しました: {stderr}`）→ `create` は終了コード 1、`devbase up` は警告 1 行で起動を続ける。`meta.yml` と `snapshot.yml` に書かない。作りかけのファイルは `backups/<名前>/` に残り、一覧にもローテーションの対象にも入らない |
+| 新しい世代の full の控えのコマンドが失敗（tar の終了コードが 2 以上、または zstd が 0 以外。`checked_backup_command`） | `SnapshotError`（`Dockerでのtar操作に失敗しました: {stderr}`）→ `create` は終了コード 1、`devbase up` は警告 1 行で起動を続ける。`snapshot.yml` に書かず、その呼び出しで作った `backups/<名前>/` を消す。既にあったディレクトリは消さない |
+| 新しい世代の作成が控えのコマンドの他で失敗（`meta.yml`・`snapshot.yml` の書き込みの `OSError` など） | その呼び出しで作った `backups/<名前>/` を消して `SnapshotError`（`世代 '{名前}' を作れませんでした: {理由}`。元が `SnapshotError` ならその文言のまま）→ 同上 |
+| 失敗した新しい世代のディレクトリを消せない | 警告 1 行（`新しい世代の作りかけ {パス} を消せませんでした: {理由}`）を出し、控えの失敗の `SnapshotError` を返す。残ったディレクトリは一覧にもローテーションの対象にも入らない |
 | 復元前バックアップの控えのコマンドが失敗（同上） | 警告（`復元前バックアップに失敗しましたが続行します: {理由}`）を出し、作りかけのディレクトリを消して、控え無しで復元を続ける。続く展開も失敗したら、`SnapshotError` の文言で復元前の自動バックアップを作成できていないことを案内する |
 | 世代の作り直しの控えのコマンドが失敗（tar の終了コードが 2 以上、または zstd が 0 以外。`checked_backup_command`） | 仮の名前のファイルを消して `SnapshotError`（`Dockerでのtar操作に失敗しました: {stderr}`）→ CLI は終了コード 1。世代は打つ前のまま |
 | 世代の作り直しの入れ替えが失敗 | 仮の名前のファイルを消して `SnapshotError`（`世代 '{名前}' の作り直しを終えられませんでした: {理由}。もう一度 devbase snapshot create --name {名前} --full を打ってください`）→ CLI は終了コード 1 |
@@ -654,6 +656,12 @@ tar の失敗（`tests/snapshot/test_full_tar_failure.py`。実の GNU tar と�
 - tar が終了コード 2 で終わると、新しい世代・復元前バックアップ・世代の作り直し・差分の作成のどれも `snapshot.yml` に記録しないこと
 - 新しい世代の `create` が `SnapshotError` になること。tar の 1 では成功として記録すること
 - 復元前バックアップの tar と続く展開が失敗すると、警告と控えが無い旨の案内を出し、`pre-restore-*` を残さないこと
+
+新しい世代の失敗（`tests/snapshot/test_new_generation_failure.py`）:
+
+- 控えのコマンド・`meta.yml`・`snapshot.yml` のどこで失敗しても `SnapshotError` になり、その呼び出しで作ったディレクトリだけが消えること
+- 既にあったディレクトリは、アーカイブの有無に関わらず消えないこと
+- 作ったディレクトリを消せないときは場所を示す警告が出て、控えの失敗の理由が返ること
 
 実の GNU tar と zstd を使うテストは、どちらかが無ければ飛ぶ（CI の ubuntu では走る）。利用者の文書
 （[スナップショットガイド](../user/snapshot-guide.md)・[CLI リファレンス](../user/cli-reference/05-snapshot.md)）に、既にある世代の名前への
