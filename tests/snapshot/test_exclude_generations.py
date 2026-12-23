@@ -22,6 +22,8 @@ from devbase.snapshot.manager import SNAR_FILE, SnapshotManager
 from .fake_tar import write_backup_outputs
 from .test_manager_series import vols, write_state
 
+pytestmark = pytest.mark.usefixtures("no_running_containers")
+
 DEFAULTS = sorted(DEFAULT_EXCLUDES)
 OTHER = sorted(set(DEFAULT_EXCLUDES) | {"recorded/only"})
 

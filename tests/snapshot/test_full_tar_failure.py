@@ -18,7 +18,10 @@ from devbase.snapshot.manager import FULL_ARCHIVE, SnapshotManager
 
 from .test_backup_real_tar import VOLUMES, LocalTarManager, _has_gnu_tar
 
-pytestmark = pytest.mark.skipif(not _has_gnu_tar(), reason="GNU tar が要る")
+pytestmark = [
+    pytest.mark.skipif(not _has_gnu_tar(), reason="GNU tar が要る"),
+    pytest.mark.usefixtures("no_running_containers"),
+]
 
 # 控えは ``zstd -1 -T0 -o <file>``、展開は ``zstd -d <file> -c`` の形で呼ばれる
 _FAKE_ZSTD = """#!/bin/sh

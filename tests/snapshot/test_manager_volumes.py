@@ -17,6 +17,8 @@ from devbase.snapshot.manager import SnapshotManager
 
 from .fake_tar import write_backup_outputs
 
+pytestmark = pytest.mark.usefixtures("no_running_containers")
+
 
 @pytest.fixture(autouse=True)
 def _clean_group_env(monkeypatch):

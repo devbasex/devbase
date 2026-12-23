@@ -17,6 +17,8 @@ from devbase.snapshot.manager import SnapshotManager
 
 from .fake_tar import write_backup_outputs
 
+pytestmark = pytest.mark.usefixtures("no_running_containers")
+
 INITECH_VOLUMES = {"ai": "devbase_home_ubuntu", "group": "devbase_home_initech"}
 REAL_ERROR_STDERR = "tar: ./ai/x: Cannot write: No space left on device\n"
 

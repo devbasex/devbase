@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "boundary_paths": [
+    "containers/base/**",
+    "install.sh",
+    "lib/devbase/snapshot/**",
+    "lib/devbase/volume/**",
+    "lib/devbase/env/**"
+  ]
+}
