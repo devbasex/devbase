@@ -1,6 +1,10 @@
 {
   "version": 1,
   "items": {
+    "boundary-paths": {
+      "state": "done",
+      "ndf_version": "12.7.0"
+    },
     "branch-strategy": {
       "state": "done",
       "ndf_version": "12.5.0"
@@ -17,6 +21,10 @@
       "state": "done",
       "ndf_version": "12.5.0"
     },
+    "phase": {
+      "state": "done",
+      "ndf_version": "12.7.0"
+    },
     "project-tests": {
       "state": "done",
       "ndf_version": "12.5.0"
@@ -24,6 +32,11 @@
     "regenerate": {
       "state": "done",
       "ndf_version": "12.5.0"
+    },
+    "verify-environments": {
+      "state": "declined",
+      "reason": "AI に触らせてよい検証の環境が無く、利用者の環境での devbase up は P3 で人が行う",
+      "ndf_version": "12.7.0"
     },
     "worktree-deps": {
       "state": "declined",
