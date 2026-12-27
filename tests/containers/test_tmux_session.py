@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -28,8 +29,8 @@ from pathlib import Path
 
 import pytest
 
-from .tmux_harness import (BASE_DIR, SCRIPT, SHORT_NAMES, Client, TmuxEnv, needs_tmux,
-                           write_fake_date)
+from .tmux_harness import (BASE_DIR, SCRIPT, SHORT_NAMES, Client, Screen, TmuxEnv,
+                           needs_tmux, write_fake_date)
 from .tmux_harness import short_root as _short_root
 from .tmux_harness import wait as _wait
 
@@ -1119,6 +1120,364 @@ def test_list_inside_without_tmux_pane_opens_tree(tm):
 
     assert done.returncode == 0, (done.stdout, done.stderr)
     _wait(lambda: _pane_mode(tm, home) == "tree-mode")
+
+
+# --- 1 段目: サーバの一覧 (#583) ---
+#
+# 自分のサーバだけのときに 1 段目を飛ばすことは、上の「一覧を開く形」と prefix S のテストが
+# 確かめている。ここは ``-L`` で立てた別のサーバがある場面を扱う。両方のサーバに同じ名前と
+# 同じ ID の ``devbase-3`` を置き、操作が別のサーバへ効けば分かるようにする。
+
+OTHER = "ndf-run-x"
+
+
+@pytest.fixture
+def two_servers(ui_tm):
+    """自分のサーバ (2 セッション) と、別のサーバ ``OTHER`` (3 セッション)。"""
+    other = ui_tm.server(OTHER)
+    for server in (ui_tm, other):
+        server.new("devbase-3")
+    other.new("spare")
+    for server in (ui_tm, other):
+        server.new("zz-home")
+    assert ui_tm.sid("devbase-3") == other.sid("devbase-3")
+    return ui_tm, other
+
+
+def _attach_home(tm: TmuxEnv, rows: int = 50) -> Screen:
+    """``zz-home`` に繋いだ ``rows`` 行の端末。"""
+    home = tm.sid("zz-home")
+    screen = tm.screen("tmux", "attach-session", "-t", home, rows=rows)
+    _wait(lambda: tm.all_clients().get(screen.tty) == home)
+    return screen
+
+
+def _open_servers(tm: TmuxEnv, key: bool = False, rows: int = 50) -> Screen:
+    """``zz-home`` に繋いだ端末で ``prefix S`` か ``tmux-menu`` を打ち、1 段目を出す。"""
+    home = tm.sid("zz-home")
+    screen = _attach_home(tm, rows)
+    if key:
+        # 繋いだ直後の端末は入力を捨てることがあるため、出なければ送り直す
+        for _ in range(3):
+            screen.press("C-b", "S")
+            with contextlib.suppress(AssertionError):
+                _wait(lambda: screen.line(OTHER), timeout=2.0)
+                break
+    else:
+        tm.tmux("send-keys", "-t", home, "tmux-menu", "Enter")
+    _wait(lambda: screen.line(OTHER))
+    return screen
+
+
+def _open_other_menu(tm: TmuxEnv, other: TmuxEnv) -> Screen:
+    """1 段目で ``OTHER`` を選び、その一覧で ``devbase-3`` を選んでメニューを出す。"""
+    screen = _open_servers(tm)
+    screen.choose(OTHER)
+    _wait(lambda: _tree_open(other))
+    screen.choose("devbase-3")
+    _wait(lambda: screen.line("中身を見る"))
+    return screen
+
+
+def _tree_open(server: TmuxEnv) -> bool:
+    """``server`` に繋がった端末のどれかに、セッションの一覧が出ているか。"""
+    return any(_pane_mode(server, sid) == "tree-mode"
+               for sid in server.all_clients().values())
+
+
+@needs_tmux
+@pytest.mark.parametrize("key", [True, False], ids=["prefix-S", "tmux-menu"])
+def test_servers_listed_with_session_counts(two_servers, key):
+    """別のサーバがあると、1 段目に両方のサーバの名前とセッション数が出る。"""
+    tm, _ = two_servers
+
+    screen = _open_servers(tm, key)
+
+    assert re.search(r"\b3\b", screen.line(OTHER)), screen.text()
+    assert re.search(r"\b2\b", screen.line("default")), screen.text()
+    assert not _tree_open(tm), "サーバを選ぶ前に 2 段目を出さない"
+
+
+@needs_tmux
+def test_servers_omit_leftover_socket(two_servers):
+    """サーバが終わって残ったソケットは 1 段目に出ない。"""
+    tm, _ = two_servers
+    dead = tm.server("dead-server")
+    dead.new("gone")
+    assert dead.crash().is_socket()
+
+    screen = _open_servers(tm)
+
+    assert "dead-server" not in screen.text()
+
+
+@needs_tmux
+def test_servers_choose_own_opens_tree_in_place(two_servers):
+    """自分のサーバを選ぶと、入れ子で繋がず、今の pane に一覧が出る。"""
+    tm, other = two_servers
+    screen = _open_servers(tm)
+
+    screen.choose("default")
+
+    _wait(lambda: _pane_mode(tm, tm.sid("zz-home")) == "tree-mode")
+    assert set(tm.all_clients()) == {screen.tty}
+    assert other.all_clients() == {}
+
+
+@needs_tmux
+def test_servers_other_go_switches_within_that_server(two_servers):
+    """別のサーバの一覧から「移る」と、そのサーバのセッションへ移る。"""
+    tm, other = two_servers
+    screen = _open_other_menu(tm, other)
+
+    screen.press("a")
+
+    _wait(lambda: list(other.all_clients().values()) == [other.sid("devbase-3")])
+    assert tm.all_clients() == {screen.tty: tm.sid("zz-home")}, "元の端末は動かさない"
+
+
+@needs_tmux
+def test_servers_other_peek_shows_that_servers_session(two_servers):
+    """別のサーバの一覧から「中身を見る」と、そのサーバのセッションの画面が出る。"""
+    tm, other = two_servers
+    for server, marker in ((tm, "own-marker"), (other, "other-marker")):
+        server.tmux("send-keys", "-t", server.sid("devbase-3"), f"echo {marker}", "Enter")
+    screen = _open_other_menu(tm, other)
+
+    screen.press("p")
+
+    _wait(lambda: screen.line("session  devbase-3") and screen.line("other-marker"))
+    assert "own-marker" not in screen.text()
+
+
+@needs_tmux
+def test_servers_other_kill_ends_only_that_servers_session(two_servers):
+    """別のサーバの一覧から「落とす」と、そのサーバのセッションだけが落ちる。"""
+    tm, other = two_servers
+    screen = _open_other_menu(tm, other)
+
+    screen.press("k")
+    _wait(lambda: screen.line("(y/n)"))
+    screen.press("y")
+
+    _wait(lambda: "devbase-3" not in other.sessions())
+    assert set(other.sessions()) == {"spare", "zz-home"}
+    assert set(tm.sessions()) == {"devbase-3", "zz-home"}
+
+
+@needs_tmux
+def test_servers_outside_attaches_to_chosen_server(two_servers):
+    """tmux の外では、選んだサーバへその端末のまま繋がり、一覧が出る。"""
+    tm, other = two_servers
+    screen = tm.screen(str(tm.bin / "tmux-menu"))
+    _wait(lambda: screen.line(OTHER))
+
+    screen.choose(OTHER)
+
+    _wait(lambda: screen.tty in other.all_clients() and _tree_open(other))
+
+
+@needs_tmux
+def test_servers_popup_takes_prefix_and_closes_on_detach(two_servers):
+    """popup の中の ``prefix d`` は別のサーバの端末を外し、元の端末は繋がったまま残る。"""
+    tm, other = two_servers
+    screen = _open_servers(tm)
+    screen.choose(OTHER)
+    _wait(lambda: _tree_open(other))
+
+    screen.press("C-b", "d")
+
+    _wait(lambda: other.all_clients() == {})
+    assert tm.all_clients() == {screen.tty: tm.sid("zz-home")}
+
+
+@needs_tmux
+def test_servers_outside_without_default_server(ui_tm):
+    """default のサーバが無くても、tmux の外から別のサーバを選べる。"""
+    other = ui_tm.server(OTHER)
+    other.new("devbase-3")
+    screen = ui_tm.screen(str(ui_tm.bin / "tmux-menu"))
+    _wait(lambda: screen.line("1 セッション"))
+
+    screen.choose(OTHER)
+
+    _wait(lambda: _tree_open(other))
+    assert ui_tm.sessions() == {}, "default のサーバを立てない"
+
+
+@needs_tmux
+@pytest.mark.parametrize("name", ["it's", "a b", "a#{pid}", "-x"])
+def test_servers_omit_unsafe_socket_name(two_servers, name):
+    """コマンドへ埋め込めない名前のソケットは 1 段目に出さず、ほかのサーバは選べる。"""
+    tm, _ = two_servers
+    unsafe = tm.server(name)
+    unsafe.new("one")
+
+    screen = _open_servers(tm)
+
+    assert screen.line("default")
+    assert "1 セッション" not in screen.text()
+
+
+@pytest.mark.parametrize("args", [
+    ("-S",), ("-S", "relative"), ("-S", "/tmp/it's"), ("-S", "/tmp/x", "devbase-3"),
+    ("-S", "/tmp/x", "-c", "/dev/pts/1", "devbase-3"),
+])
+def test_menu_socket_usage_errors(tm, args):
+    """``menu -S`` の値の形と組み合わせの誤りは終了コード 2。"""
+    done = tm.run("tmux-session", "menu", *args)
+    assert done.returncode == 2, (done.stdout, done.stderr)
+    assert "-S" in done.stderr
+
+
+@needs_tmux
+def test_menu_socket_without_server_exits_one(tm):
+    """``menu -S`` のサーバが動いていなければ、何も作らず 1 で終わる。"""
+    done = tm.run("tmux-session", "menu", "-S", str(tm.root / "none"))
+    assert done.returncode == 1, (done.stdout, done.stderr)
+    assert "サーバ" in done.stderr
+    assert tm.sessions() == {}
+
+
+def _foreign_socket() -> Path:
+    """別の利用者 (root) の持ち物のソケット。無い環境では skip する。"""
+    for path in ("/run/dbus/system_bus_socket", "/run/systemd/notify", "/var/run/docker.sock",
+                 "/var/run/syslog"):
+        with contextlib.suppress(OSError):
+            if Path(path).is_socket() and os.stat(path).st_uid != os.geteuid():
+                return Path(path)
+    pytest.skip("別の利用者のソケットが無い環境")
+
+
+@pytest.fixture
+def foreign_server(two_servers):
+    """ソケットのディレクトリに見える、別の利用者のサーバ。一覧に答え、4 セッションと名乗る。
+
+    別の利用者としてサーバを立てられないため、他人のソケットへの symlink を置き、それを指した
+    問い合わせにだけ偽の ``tmux`` が答える。持ち主の検査はスクリプトが本物のファイルで行う。
+    """
+    tm, _ = two_servers
+    link = tm.root / f"tmux-{os.getuid()}" / "foreign"
+    link.symlink_to(_foreign_socket())
+    real = shlex.quote(shutil.which("tmux"))
+    stub = tm.bin / "tmux"
+    stub.write_text(f"""#!/bin/sh
+case "$1 $2 $3" in
+"-S {link.parent.resolve()}/foreign list-sessions") printf '$0\\n$1\\n$2\\n$3\\n' ;;
+*) exec {real} "$@" ;;
+esac
+""")
+    stub.chmod(0o755)
+    return link.parent.resolve() / "foreign"
+
+
+@needs_tmux
+def test_servers_omit_socket_of_another_user(two_servers, foreign_server):
+    """別の利用者のソケットは、サーバが答えても 1 段目に出さない。"""
+    tm, _ = two_servers
+
+    screen = _open_servers(tm)
+
+    assert screen.line("default")
+    assert "foreign" not in screen.text()
+
+
+@needs_tmux
+def test_menu_socket_of_another_user_exits_one(two_servers, foreign_server):
+    """``menu -S`` で別の利用者のソケットを指しても繋がず、1 で終わる。"""
+    tm, _ = two_servers
+    done = tm.run("tmux-session", "menu", "-S", str(foreign_server))
+    assert done.returncode == 1, (done.stdout, done.stderr)
+    assert "自分の" in done.stderr
+
+
+@needs_tmux
+@pytest.mark.skipif(os.geteuid() == 0, reason="root では /var/tmp が自分の持ち物になる")
+def test_servers_in_directory_of_another_user_are_ignored(ui_tm):
+    """ソケットのディレクトリが別の利用者の物なら、中に自分のサーバがあっても 1 段目を出さない。"""
+    tm = ui_tm
+    home = tm.new("zz-home")
+    # 誰でも書ける root のディレクトリ。自分の持ち物のソケットを、他人のディレクトリに置く
+    shared = Path("/var/tmp").resolve()
+    socket = shared / tm.root.name
+    fake_tmpdir = tm.root / "t"
+    fake_tmpdir.mkdir()
+    (fake_tmpdir / f"tmux-{os.getuid()}").symlink_to(shared)
+    tm.tmux("-S", str(socket), "-f", "/dev/null", "new-session", "-d")
+    try:
+        assert socket.stat().st_uid == os.getuid()
+        screen = _attach_home(tm)
+        tm.tmux("send-keys", "-t", home, f"TMUX_TMPDIR={fake_tmpdir} tmux-menu", "Enter")
+        _wait(lambda: _pane_mode(tm, home) == "tree-mode" or screen.line("tmux サーバ"))
+        assert _pane_mode(tm, home) == "tree-mode", screen.text()
+    finally:
+        tm.tmux("-S", str(socket), "kill-server", check=False)
+        socket.unlink(missing_ok=True)
+
+
+@needs_tmux
+def test_servers_fill_terminal_height(two_servers):
+    """項目と枠がちょうど端末の高さに収まるなら、1 段目を出す (2 項目 + 枠 2 行 = 4 行)。"""
+    tm, _ = two_servers
+
+    screen = _open_servers(tm, rows=4)
+
+    assert screen.line("default")
+
+
+@needs_tmux
+def test_servers_too_many_inside_opens_own_tree_with_notice(two_servers):
+    """tmux の中で 1 段目が収まらなければ、自分のサーバの一覧を開いて知らせる。"""
+    tm, other = two_servers
+    home = tm.sid("zz-home")
+    tm.server("third").new("one")
+    screen = _attach_home(tm, rows=4)
+
+    tm.tmux("send-keys", "-t", home, "tmux-menu", "Enter")
+
+    _wait(lambda: _pane_mode(tm, home) == "tree-mode")
+    _wait(lambda: screen.line("収まりません") and screen.line("devbase-3"))
+    assert other.all_clients() == {}
+
+
+@needs_tmux
+def test_servers_too_many_outside_opens_own_tree_with_notice(two_servers):
+    """tmux の外でも、1 段目が収まらなければ自分のサーバの一覧を開いて知らせる。"""
+    tm, other = two_servers
+    tm.server("third").new("one")
+
+    screen = tm.screen(str(tm.bin / "tmux-menu"), rows=4)
+
+    _wait(lambda: screen.line("収まりません") and screen.line("devbase-3"))
+    assert screen.tty in tm.all_clients() and _tree_open(tm)
+    assert other.all_clients() == {}
+
+
+@needs_tmux
+def test_servers_omit_server_that_does_not_answer(two_servers):
+    """答えないサーバは待ち続けずに外し、ほかのサーバは 1 段目に出す。"""
+    tm, _ = two_servers
+    hung = tm.server("hung-server")
+    hung.new("one")
+
+    with hung.stopped():
+        screen = _open_servers(tm)
+
+        assert screen.line("default")
+        assert "hung-server" not in screen.text()
+
+
+@needs_tmux
+def test_menu_socket_that_does_not_answer_exits_one(two_servers):
+    """``menu -S`` のサーバが答えなければ、待ち続けずに 1 で終わる。"""
+    tm, other = two_servers
+    path = other.tmux("display-message", "-p", "#{socket_path}").stdout.strip()
+
+    with other.stopped():
+        done = tm.run("tmux-session", "menu", "-S", path)
+
+    assert done.returncode == 1, (done.stdout, done.stderr)
+    assert "サーバ" in done.stderr
 
 
 # --- 配布 (受け入れ条件 16 のうちビルドの前に分かる部分) ---
